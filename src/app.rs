@@ -51,6 +51,8 @@ pub struct WidgetApp {
     tray: Option<Tray>,
     visible: bool,
     restyle: bool,
+    /// Hauteur du contenu à l'échelle 1, mesurée à l'image précédente.
+    content_height: f32,
 }
 
 impl WidgetApp {
@@ -70,6 +72,7 @@ impl WidgetApp {
             tray,
             visible: true,
             restyle: true,
+            content_height: style::DEFAULT_SIZE.y,
         }
     }
 
@@ -189,7 +192,12 @@ impl eframe::App for WidgetApp {
         self.remember_window(ui.ctx());
 
         let panel = ui.max_rect();
-        let scale = (panel.width() / style::BASE_WIDTH).max(0.5);
+        // Le contenu entier tient toujours dans la fenêtre : l'échelle est limitée par la
+        // largeur ou par la hauteur, et le surplus reste vide au lieu de couper des lignes.
+        let scale = (panel.width() / style::BASE_WIDTH)
+            .min(panel.height() / self.content_height)
+            .max(0.3);
+        let content_left = panel.center().x - style::BASE_WIDTH * scale / 2.0;
         let painter = ui.painter().clone();
         let locked = self.config.locked;
         let now = Local::now();
@@ -209,8 +217,8 @@ impl eframe::App for WidgetApp {
 
         let mut pen = Pen {
             painter: &painter,
-            left: panel.left() + style::PADDING.x * scale,
-            right: panel.right() - style::PADDING.x * scale,
+            left: content_left + style::PADDING.x * scale,
+            right: content_left + (style::BASE_WIDTH - style::PADDING.x) * scale,
             y: panel.top() + style::PADDING.y * scale,
             scale,
         };
@@ -236,11 +244,10 @@ impl eframe::App for WidgetApp {
             resize_grip(ui, &painter, panel, radius);
         }
 
-        // La hauteur suit le contenu ; seule la largeur se règle à la main (elle fixe l'échelle).
-        let wanted = (pen.y - pen.gap() + style::PADDING.y * scale - panel.top()).round();
-        if (wanted - panel.height()).abs() > 1.0 && !ui.ctx().input(|i| i.pointer.any_down()) {
-            ui.ctx()
-                .send_viewport_cmd(ViewportCommand::InnerSize(Vec2::new(panel.width(), wanted)));
+        let measured = (pen.y - pen.gap() - panel.top()) / scale + style::PADDING.y;
+        if (measured - self.content_height).abs() > 0.5 {
+            self.content_height = measured;
+            ui.ctx().request_repaint();
         }
     }
 
@@ -691,6 +698,6 @@ fn resize_grip(ui: &mut egui::Ui, painter: &egui::Painter, panel: Rect, radius: 
     );
     if grip.drag_started_by(egui::PointerButton::Primary) {
         ui.ctx()
-            .send_viewport_cmd(ViewportCommand::BeginResize(ResizeDirection::East));
+            .send_viewport_cmd(ViewportCommand::BeginResize(ResizeDirection::SouthEast));
     }
 }
