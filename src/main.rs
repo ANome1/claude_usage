@@ -13,6 +13,7 @@ mod config;
 mod fonts;
 mod journal;
 mod monitors;
+mod render;
 mod single_instance;
 mod source;
 mod style;

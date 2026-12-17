@@ -9,7 +9,7 @@ use std::ptr::null_mut;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use eframe::egui::{self, Color32, ColorImage, TextureHandle, TextureOptions};
+use eframe::egui::{self, Color32, ColorImage};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
@@ -36,7 +36,6 @@ const LENS_STRENGTH: f32 = 0.35;
 const HELPER_FLAG: &str = "--glass-capture";
 
 pub struct Backdrop {
-    texture: Option<TextureHandle>,
     latest: Arc<Mutex<Option<ColorImage>>>,
     helper: Option<Child>,
 }
@@ -44,17 +43,18 @@ pub struct Backdrop {
 impl Backdrop {
     pub fn new() -> Self {
         Self {
-            texture: None,
             latest: Arc::new(Mutex::new(None)),
             helper: None,
         }
     }
 
-    pub fn texture(&self) -> Option<&TextureHandle> {
-        self.texture.as_ref()
-    }
-
-    pub fn update(&mut self, ctx: &egui::Context, window: &impl HasWindowHandle) {
+    /// Lance la capture au besoin et rend la dernière image floutée, si une nouvelle
+    /// est arrivée depuis l'appel précédent.
+    pub fn update(
+        &mut self,
+        ctx: &egui::Context,
+        window: &impl HasWindowHandle,
+    ) -> Option<ColorImage> {
         if self.helper.is_none()
             && let Some(hwnd) = hwnd(window)
         {
@@ -63,15 +63,7 @@ impl Backdrop {
                 Err(error) => journal::error("capture du fond indisponible", error),
             }
         }
-        let image = self.latest.lock().ok().and_then(|mut latest| latest.take());
-        if let Some(image) = image {
-            match &mut self.texture {
-                Some(texture) => texture.set(image, TextureOptions::LINEAR),
-                None => {
-                    self.texture = Some(ctx.load_texture("backdrop", image, TextureOptions::LINEAR))
-                }
-            }
-        }
+        self.latest.lock().ok().and_then(|mut latest| latest.take())
     }
 
     pub fn stop(&mut self) {
@@ -79,7 +71,6 @@ impl Backdrop {
             let _ = child.kill();
             let _ = child.wait();
         }
-        self.texture = None;
         if let Ok(mut latest) = self.latest.lock() {
             *latest = None;
         }

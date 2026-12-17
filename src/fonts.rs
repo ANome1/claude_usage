@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use eframe::egui::{self, FontData, FontDefinitions, FontFamily, FontId};
+use egui::{self, FontData, FontDefinitions, FontFamily, FontId};
 
 const REGULAR: &str = "Inter";
 const MEDIUM: &str = "Inter Medium";

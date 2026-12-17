@@ -6,6 +6,7 @@ use eframe::egui::{Pos2, Vec2};
 use serde::{Deserialize, Serialize};
 
 use crate::journal;
+pub use crate::render::Section;
 use crate::style::{self, Look, Theme};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -40,32 +41,6 @@ impl Default for Sections {
             today: true,
             sessions: true,
             scheduled: true,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Section {
-    Limits,
-    Today,
-    Sessions,
-    Scheduled,
-}
-
-impl Section {
-    pub const ALL: [Section; 4] = [
-        Section::Limits,
-        Section::Today,
-        Section::Sessions,
-        Section::Scheduled,
-    ];
-
-    pub fn menu_label(self) -> &'static str {
-        match self {
-            Section::Limits => "Limites 5 h et semaine",
-            Section::Today => "Tokens du jour",
-            Section::Sessions => "Sessions en cours",
-            Section::Scheduled => "Tâches planifiées",
         }
     }
 }

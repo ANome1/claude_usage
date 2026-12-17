@@ -15,6 +15,10 @@ path = "src/main.rs"
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "serde", "std"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+egui = { version = "0.38.1", default-features = false, features = ["default_fonts"] }
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
 
 [target.'cfg(windows)'.dependencies]
 eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts", "accesskit"] }

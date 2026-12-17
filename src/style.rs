@@ -1,7 +1,7 @@
 //! Palette et mesures. Reprend la DA de contrib-widget pour que les deux widgets
 //! se lisent comme une famille sur le même fond d'écran violet.
 
-use eframe::egui::{Color32, Vec2};
+use egui::{Color32, Vec2};
 use serde::{Deserialize, Serialize};
 
 /// Largeur de référence : à cette largeur, l'échelle vaut 1. La hauteur suit le contenu.
