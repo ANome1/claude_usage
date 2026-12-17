@@ -17,9 +17,9 @@ Widget de bureau Windows qui montre où en est ta consommation Claude : limites 
 
 Panneau translucide posé sous les fenêtres, sans bordure ni entrée dans la barre des tâches. Le panneau prend exactement la taille de son contenu. La poignée en bas à droite agrandit ou réduit tout le contenu (×0,6 à ×2,5). **Clic droit → Éléments affichés** pour choisir les blocs à montrer ; le panneau se resserre sur ceux qui restent. **Style** : verre liquide (fond flouté de ce qu'il y a derrière, par défaut) ou classique ; **Couleur** : six thèmes. Les deux reprennent ceux de contrib-widget pour que les widgets restent assortis. Clic droit ou icône de notification : afficher/masquer, rafraîchir maintenant, verrouiller la position, démarrer avec Windows, quitter.
 
-![Les six couleurs en verre liquide : violet, bleu, vert, rose, ambre, graphite](docs/themes.png)
+![Les six couleurs : violet, bleu nuit, vert, rose, ambre, graphite](docs/themes.png)
 
-*Les six couleurs, en verre liquide, avec seulement les blocs Limites et Aujourd'hui affichés.*
+*Les six couleurs (menu **Couleur**), ici avec les blocs Limites et Aujourd'hui seulement.*
 
 ### Limites connues
 
@@ -65,10 +65,10 @@ Si `cargo run` échoue avec `failed to create directory ...\target` et « Accès
 cargo run                               # avec tes vraies données
 $env:CLAUDE_USAGE_DEMO=1; cargo run     # données factices, sans réseau ni fichiers
 cargo test
-cargo run --release --example screenshots   # régénère docs/*.png (marche aussi sous Linux)
+cargo run --release --example screenshots   # régénère docs/styles.png et docs/themes.png (marche aussi sous Linux)
 ```
 
-Les captures du README ne viennent pas d'une vraie capture d'écran : en verre liquide le widget s'exclut des captures. `examples/screenshots.rs` fait tourner le vrai code de dessin (`src/render.rs`) hors écran, sur les données de démonstration, au-dessus d'un fond dégradé.
+Les captures du README ne viennent pas d'une vraie capture d'écran : en verre liquide le widget s'exclut des captures. `examples/screenshots.rs` fait tourner le vrai code de dessin (`src/render.rs`) hors écran, sur les données de démonstration, sur un fond uni.
 
 La logique (`src/core/`, crate `usage_core`) ne dépend ni d'egui ni de Windows : `cargo test --lib` passe sur n'importe quel système. L'UI et l'intégration Windows sont dans `src/*.rs`.
 
