@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "id": "claude-usage",
+  "name": "Claude Usage",
+  "summary": "Limites 5 h et 7 j, sessions et tâches planifiées de Claude",
+  "exe": "claude-usage.exe",
+  "app_id": "{F1848318-EB9E-49D9-99B2-AE197B03EA03}",
+  "run_value": "claude-usage",
+  "config_dir": "claude-usage",
+  "installer": "Claude-Usage-Setup-{version}.exe",
+  "logo": "assets/logo.png",
+  "settings": [
+    {
+      "key": "locked",
+      "label": "Position verrouillée",
+      "default": false
+    },
+    {
+      "key": "sections.limits",
+      "label": "Limites 5 h et semaine",
+      "default": true
+    },
+    {
+      "key": "sections.today",
+      "label": "Tokens du jour",
+      "default": true
+    },
+    {
+      "key": "sections.sessions",
+      "label": "Sessions en cours",
+      "default": true
+    },
+    {
+      "key": "sections.scheduled",
+      "label": "Tâches planifiées",
+      "default": true
+    }
+  ]
+}
