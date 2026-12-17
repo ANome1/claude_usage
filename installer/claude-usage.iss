@@ -1,6 +1,14 @@
 ﻿#define AppName "Claude Usage"
 #define AppExe "claude-usage.exe"
-#define AppVersion GetStringFileInfo(SourcePath + "..\target\release\" + AppExe, "ProductVersion")
+; Dossier de compilation : celui de CARGO_TARGET_DIR s'il est défini (projet sous OneDrive),
+; sinon target\ à la racine du dépôt.
+#ifndef TargetDir
+  #define TargetDir GetEnv("CARGO_TARGET_DIR")
+  #if TargetDir == ""
+    #define TargetDir SourcePath + "..\target"
+  #endif
+#endif
+#define AppVersion GetStringFileInfo(TargetDir + "\release\" + AppExe, "ProductVersion")
 #if AppVersion == ""
   #error Compile d'abord le widget : cargo build --release
 #endif
@@ -38,7 +46,7 @@ Name: "french"; MessagesFile: "compiler:Languages\French.isl"
 Name: "autostart"; Description: "Démarrer avec Windows"
 
 [Files]
-Source: "..\target\release\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#TargetDir}\release\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"

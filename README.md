@@ -42,6 +42,17 @@ Double-clique sur `installer\build-setup.cmd` : il compile en release et produit
 
 ## Développer
 
+### Projet sous OneDrive ou sur le Bureau
+
+Si `cargo run` échoue avec `failed to create directory ...\target` et « Accès refusé (os error 5) », c'est Windows qui empêche `cargo` d'écrire dans ce dossier (le plus souvent l'« Accès contrôlé aux dossiers » de Windows Sécurité, qui protège le Bureau ; parfois OneDrive). `git` y écrit, `cargo` non. Deux solutions :
+
+- compiler ailleurs, une fois pour toutes : `setx CARGO_TARGET_DIR C:\cargo-target`, puis rouvrir le terminal. `installer\build-setup.cmd` et l'installeur suivent cette variable ;
+- ou autoriser `cargo.exe` et `rustc.exe` dans **Sécurité Windows → Protection contre les virus et menaces → Protection contre les ransomware → Autoriser une application**.
+
+Ça évite aussi à OneDrive de synchroniser des centaines de Mo de `target\`.
+
+### Commandes
+
 ```powershell
 cargo run                               # avec tes vraies données
 $env:CLAUDE_USAGE_DEMO=1; cargo run     # données factices, sans réseau ni fichiers
