@@ -37,7 +37,7 @@ fn main() -> eframe::Result {
         .with_max_inner_size(style::MAX_SIZE)
         .with_decorations(false)
         .with_transparent(true)
-        .with_resizable(!config.locked)
+        .with_resizable(false)
         .with_taskbar(false)
         .with_window_level(WindowLevel::AlwaysOnBottom);
     if let Some(position) = config

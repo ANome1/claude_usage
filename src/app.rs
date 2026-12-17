@@ -2,8 +2,8 @@ use std::sync::mpsc::TryRecvError;
 
 use chrono::{DateTime, Duration, Local};
 use eframe::egui::{
-    self, Align2, Color32, CursorIcon, FontId, Pos2, Rect, ResizeDirection, Sense, Stroke,
-    TextFormat, Vec2, ViewportCommand,
+    self, Align2, Color32, CursorIcon, FontId, Pos2, Rect, Sense, Stroke, TextFormat, Vec2,
+    ViewportCommand,
     text::{LayoutJob, TextWrapping},
 };
 use usage_core::format;
@@ -12,7 +12,7 @@ use usage_core::local::LocalSnapshot;
 
 use crate::autostart;
 use crate::borderless;
-use crate::config::Config;
+use crate::config::{Config, Section};
 use crate::fonts;
 use crate::journal;
 use crate::style;
@@ -30,6 +30,7 @@ pub enum Action {
     ToggleVisible,
     ToggleLock,
     ToggleAutostart,
+    ToggleSection(Section),
     Quit,
 }
 
@@ -53,11 +54,21 @@ pub struct WidgetApp {
     restyle: bool,
     /// Hauteur du contenu à l'échelle 1, mesurée à l'image précédente.
     content_height: f32,
+    /// Poignée de taille en cours de glissement : échelle et largeur au départ, et
+    /// distance entre le pointeur et le bord droit.
+    grip_drag: Option<GripDrag>,
+}
+
+#[derive(Clone, Copy)]
+struct GripDrag {
+    scale: f32,
+    width: f32,
+    to_right_edge: f32,
 }
 
 impl WidgetApp {
     pub fn new(ctx: &egui::Context, config: Config, workers: Workers) -> Self {
-        let tray = match Tray::new(ctx, config.locked, autostart::is_enabled()) {
+        let tray = match Tray::new(ctx, config.locked, autostart::is_enabled(), config.sections) {
             Ok(tray) => Some(tray),
             Err(error) => {
                 journal::error("icône de notification indisponible", error);
@@ -73,6 +84,7 @@ impl WidgetApp {
             visible: true,
             restyle: true,
             content_height: style::DEFAULT_SIZE.y,
+            grip_drag: None,
         }
     }
 
@@ -120,7 +132,6 @@ impl WidgetApp {
             Action::ToggleVisible => self.set_visible(!self.visible, ctx),
             Action::ToggleLock => {
                 self.config.locked = !self.config.locked;
-                ctx.send_viewport_cmd(ViewportCommand::Resizable(!self.config.locked));
                 self.restyle = true;
                 self.save_config();
                 if let Some(tray) = &self.tray {
@@ -134,6 +145,13 @@ impl WidgetApp {
                 }
                 if let Some(tray) = &self.tray {
                     tray.set_autostart(autostart::is_enabled());
+                }
+            }
+            Action::ToggleSection(section) => {
+                self.config.sections.toggle(section);
+                self.save_config();
+                if let Some(tray) = &self.tray {
+                    tray.set_section(section, self.config.sections.shows(section));
                 }
             }
             Action::Quit => ctx.send_viewport_cmd(ViewportCommand::Close),
@@ -168,6 +186,55 @@ impl WidgetApp {
         }
     }
 
+    /// Poignée bas droite : glisser change l'échelle du contenu, la fenêtre suit.
+    /// Le bord gauche ne bouge pas, donc la position du pointeur dans la fenêtre suffit.
+    fn resize_grip(
+        &mut self,
+        ui: &mut egui::Ui,
+        painter: &egui::Painter,
+        panel: Rect,
+        radius: f32,
+    ) {
+        let inset = radius * 0.29 + 6.0;
+        let center = panel.max - Vec2::splat(inset);
+        let grip = ui
+            .allocate_rect(
+                Rect::from_center_size(center, Vec2::splat(18.0)),
+                Sense::drag(),
+            )
+            .on_hover_cursor(CursorIcon::ResizeNwSe);
+        let active = grip.hovered() || self.grip_drag.is_some();
+        let color = Color32::from_white_alpha(if active { 200 } else { 110 });
+        let stroke = Stroke::new(1.5, color);
+        painter.line_segment(
+            [center + Vec2::new(-5.0, 5.0), center + Vec2::new(5.0, -5.0)],
+            stroke,
+        );
+        painter.line_segment(
+            [center + Vec2::new(0.0, 5.0), center + Vec2::new(5.0, 0.0)],
+            stroke,
+        );
+        let pointer = ui.ctx().pointer_latest_pos();
+        if grip.drag_started_by(egui::PointerButton::Primary)
+            && let Some(pointer) = pointer
+        {
+            self.grip_drag = Some(GripDrag {
+                scale: self.config.scale,
+                width: panel.width(),
+                to_right_edge: panel.right() - pointer.x,
+            });
+        }
+        if let (Some(drag), Some(pointer)) = (self.grip_drag, pointer) {
+            let width = (pointer.x - panel.left() + drag.to_right_edge).max(1.0);
+            self.config.scale =
+                (drag.scale * width / drag.width).clamp(style::MIN_SCALE, style::MAX_SCALE);
+        }
+        if self.grip_drag.is_some() && !ui.ctx().input(|i| i.pointer.primary_down()) {
+            self.grip_drag = None;
+            self.save_config();
+        }
+    }
+
     fn save_config(&self) {
         if let Err(error) = self.config.save() {
             journal::error("config non enregistrée", error);
@@ -192,14 +259,11 @@ impl eframe::App for WidgetApp {
         self.remember_window(ui.ctx());
 
         let panel = ui.max_rect();
-        // Le contenu entier tient toujours dans la fenêtre : l'échelle est limitée par la
-        // largeur ou par la hauteur, et le surplus reste vide au lieu de couper des lignes.
-        let scale = (panel.width() / style::BASE_WIDTH)
-            .min(panel.height() / self.content_height)
-            .max(0.3);
-        let content_left = panel.center().x - style::BASE_WIDTH * scale / 2.0;
-        let content_top =
-            panel.top() + ((panel.height() - self.content_height * scale) / 2.0).max(0.0);
+        // La fenêtre prend la taille du contenu : la poignée règle l'échelle, les blocs
+        // affichés règlent la hauteur.
+        let scale = self.config.scale;
+        let content_left = panel.left();
+        let content_top = panel.top();
         let painter = ui.painter().clone();
         let locked = self.config.locked;
         let now = Local::now();
@@ -224,13 +288,31 @@ impl eframe::App for WidgetApp {
             y: content_top + style::PADDING.y * scale,
             scale,
         };
-        draw_limits(ui, &mut pen, &self.limits, now);
-        pen.rule();
-        draw_today(ui, &mut pen, self.local.as_ref());
-        pen.rule();
-        draw_sessions(&mut pen, self.local.as_ref(), now);
-        pen.rule();
-        draw_scheduled(&mut pen, self.local.as_ref(), now);
+        let shown: Vec<Section> = Section::ALL
+            .into_iter()
+            .filter(|section| self.config.sections.shows(*section))
+            .collect();
+        for (index, section) in shown.iter().enumerate() {
+            if index > 0 {
+                pen.rule();
+            }
+            match section {
+                Section::Limits => draw_limits(ui, &mut pen, &self.limits, now),
+                Section::Today => draw_today(ui, &mut pen, self.local.as_ref()),
+                Section::Sessions => draw_sessions(&mut pen, self.local.as_ref(), now),
+                Section::Scheduled => draw_scheduled(&mut pen, self.local.as_ref(), now),
+            }
+        }
+        if shown.is_empty() {
+            pen.row(
+                (
+                    "Tout est masqué : clic droit → Éléments affichés",
+                    style::SMALL_SIZE,
+                    style::TEXT_DIM,
+                ),
+                None,
+            );
+        }
 
         if let Some(problem) = problem_text(&self.limits, now) {
             let center = Pos2::new(panel.right() - 14.0 * scale, panel.top() + 12.0 * scale);
@@ -242,14 +324,20 @@ impl eframe::App for WidgetApp {
             .on_hover_text(problem);
         }
 
-        if !locked && panel_resp.contains_pointer() {
-            resize_grip(ui, &painter, panel, radius);
+        if !locked && (panel_resp.contains_pointer() || self.grip_drag.is_some()) {
+            self.resize_grip(ui, &painter, panel, radius);
         }
 
         let measured = (pen.y - pen.gap() - content_top) / scale + style::PADDING.y;
         if (measured - self.content_height).abs() > 0.5 {
             self.content_height = measured;
             ui.ctx().request_repaint();
+        }
+        let wanted =
+            (Vec2::new(style::BASE_WIDTH, self.content_height) * self.config.scale).round();
+        if (wanted - panel.size()).length() > 1.0 {
+            ui.ctx()
+                .send_viewport_cmd(ViewportCommand::InnerSize(wanted));
         }
     }
 
@@ -667,30 +755,5 @@ fn problem_text(state: &LimitsState, now: DateTime<Local>) -> Option<String> {
             Some(format!("Limites mises à jour {age}"))
         }
         None => None,
-    }
-}
-
-fn resize_grip(ui: &mut egui::Ui, painter: &egui::Painter, panel: Rect, radius: f32) {
-    let inset = radius * 0.29 + 6.0;
-    let center = panel.max - Vec2::splat(inset);
-    let grip = ui
-        .allocate_rect(
-            Rect::from_center_size(center, Vec2::splat(18.0)),
-            Sense::drag(),
-        )
-        .on_hover_cursor(CursorIcon::ResizeNwSe);
-    let color = Color32::from_white_alpha(if grip.hovered() { 200 } else { 110 });
-    let stroke = Stroke::new(1.5, color);
-    painter.line_segment(
-        [center + Vec2::new(-5.0, 5.0), center + Vec2::new(5.0, -5.0)],
-        stroke,
-    );
-    painter.line_segment(
-        [center + Vec2::new(0.0, 5.0), center + Vec2::new(5.0, 0.0)],
-        stroke,
-    );
-    if grip.drag_started_by(egui::PointerButton::Primary) {
-        ui.ctx()
-            .send_viewport_cmd(ViewportCommand::BeginResize(ResizeDirection::SouthEast));
     }
 }

@@ -6,8 +6,10 @@ use eframe::egui::{Color32, Vec2};
 /// Largeur de référence : à cette largeur, l'échelle vaut 1. La hauteur suit le contenu.
 pub const BASE_WIDTH: f32 = 300.0;
 pub const DEFAULT_SIZE: Vec2 = Vec2::new(BASE_WIDTH, 360.0);
-pub const MIN_SIZE: Vec2 = Vec2::new(200.0, 120.0);
-pub const MAX_SIZE: Vec2 = Vec2::new(900.0, 1600.0);
+pub const MIN_SIZE: Vec2 = Vec2::new(100.0, 40.0);
+pub const MAX_SIZE: Vec2 = Vec2::new(900.0, 1800.0);
+pub const MIN_SCALE: f32 = 0.6;
+pub const MAX_SCALE: f32 = 2.5;
 
 pub const PANEL_RADIUS: f32 = 30.0;
 pub const PADDING: Vec2 = Vec2::new(22.0, 20.0);

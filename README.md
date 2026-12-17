@@ -11,7 +11,7 @@ Widget de bureau Windows qui montre où en est ta consommation Claude : limites 
 | **Sessions** | sessions Claude Code actives depuis 2 h : projet, titre (ou tâche en cours), tokens du jour, dernière activité ; point corail si elle travaille en ce moment | mêmes journaux, plus `.claude\tasks\` | 1 min |
 | **Planifié** | prochains passages des tâches planifiées locales de l'app desktop | `%APPDATA%\Claude\claude-code-sessions\**\scheduled-tasks.json` | 1 min |
 
-Panneau translucide posé sous les fenêtres, sans bordure ni entrée dans la barre des tâches. Redimensionne-le par le coin bas droit : le contenu grandit ou rétrécit pour tenir entier dans le panneau, rien n'est coupé. Clic droit ou icône de notification : afficher/masquer, rafraîchir maintenant, verrouiller la position, démarrer avec Windows, quitter.
+Panneau translucide posé sous les fenêtres, sans bordure ni entrée dans la barre des tâches. Le panneau prend exactement la taille de son contenu. La poignée en bas à droite agrandit ou réduit tout le contenu (×0,6 à ×2,5). **Clic droit → Éléments affichés** pour choisir les blocs à montrer ; le panneau se resserre sur ceux qui restent. Clic droit ou icône de notification : afficher/masquer, rafraîchir maintenant, verrouiller la position, démarrer avec Windows, quitter.
 
 ### Limites connues
 
@@ -37,7 +37,7 @@ Double-clique sur `installer\build-setup.cmd` : il compile en release et produit
 
 | Emplacement | Contenu |
 |---|---|
-| `%APPDATA%\claude-usage\config.json` | position, taille, verrou |
+| `%APPDATA%\claude-usage\config.json` | position, échelle, blocs affichés, verrou |
 | `%LOCALAPPDATA%\claude-usage\widget.log` | erreurs (réseau, fichiers, config), sans le jeton |
 
 ## Développer
