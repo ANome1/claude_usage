@@ -38,6 +38,7 @@ pub const LABEL_SIZE: f32 = 10.5;
 pub const LABEL_SPACING: f32 = 2.6;
 pub const BODY_SIZE: f32 = 13.0;
 pub const SMALL_SIZE: f32 = 11.0;
+pub const PERCENT_SIZE: f32 = 13.5;
 pub const FIGURE_SIZE: f32 = 17.0;
 
 /// Combien de lignes de tâches et de planifications au plus.

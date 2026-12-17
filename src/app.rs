@@ -13,6 +13,7 @@ use usage_core::local::LocalSnapshot;
 use crate::autostart;
 use crate::borderless;
 use crate::config::Config;
+use crate::fonts;
 use crate::journal;
 use crate::style;
 use crate::tray::Tray;
@@ -266,8 +267,13 @@ impl Pen<'_> {
         8.0 * self.scale
     }
 
+    /// Au-dessus de la taille du corps de texte, Inter Medium : chiffres mis en avant.
     fn font(&self, size: f32) -> FontId {
-        FontId::proportional(size * self.scale)
+        if size > style::BODY_SIZE {
+            fonts::medium(size * self.scale)
+        } else {
+            FontId::proportional(size * self.scale)
+        }
     }
 
     /// Libellé de section en capitales espacées, comme l'horloge du bureau.
@@ -277,7 +283,7 @@ impl Pen<'_> {
             &text.to_uppercase(),
             0.0,
             TextFormat {
-                font_id: self.font(style::LABEL_SIZE),
+                font_id: fonts::medium(style::LABEL_SIZE * self.scale),
                 color: style::TEXT_DIM,
                 extra_letter_spacing: style::LABEL_SPACING * self.scale,
                 ..Default::default()
@@ -425,7 +431,7 @@ fn meter(
         &name.to_uppercase(),
         0.0,
         TextFormat {
-            font_id: pen.font(style::LABEL_SIZE),
+            font_id: fonts::medium(style::LABEL_SIZE * s),
             color: style::TEXT_DIM,
             extra_letter_spacing: style::LABEL_SPACING * s,
             ..Default::default()
@@ -452,7 +458,7 @@ fn meter(
             Pos2::new(pen.right, middle),
             Align2::RIGHT_CENTER,
             &format::percent(used),
-            style::BODY_SIZE,
+            style::PERCENT_SIZE,
             color,
             percent_width,
         );

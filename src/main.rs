@@ -9,6 +9,7 @@ mod app;
 mod autostart;
 mod borderless;
 mod config;
+mod fonts;
 mod journal;
 mod monitors;
 mod single_instance;
@@ -54,6 +55,7 @@ fn main() -> eframe::Result {
         },
         Box::new(|cc| {
             cc.egui_ctx.set_theme(egui::Theme::Dark);
+            fonts::install(&cc.egui_ctx);
             let (limits, local) = sources();
             let workers = worker::Workers::spawn(limits, local, cc.egui_ctx.clone());
             Ok(Box::new(app::WidgetApp::new(&cc.egui_ctx, config, workers)))

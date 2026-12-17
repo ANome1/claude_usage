@@ -61,4 +61,6 @@ cargo test
 
 La logique (`src/core/`, crate `usage_core`) ne dépend ni d'egui ni de Windows : `cargo test --lib` passe sur n'importe quel système. L'UI et l'intégration Windows sont dans `src/*.rs`.
 
+Police : [Inter](https://rsms.me/inter/) (Regular et Medium), embarquée dans l'exe, licence SIL OFL 1.1 dans `assets/fonts/Inter-LICENSE.txt`.
+
 L'icône (`assets/icon.ico`) est générée par `python assets/gen_icon.py assets/icon.ico`.
