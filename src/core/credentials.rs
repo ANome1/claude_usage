@@ -73,8 +73,8 @@ mod tests {
 
     const SAMPLE: &str = r#"{
         "claudeAiOauth": {
-            "accessToken": "sk-ant-oat01-exemple",
-            "refreshToken": "sk-ant-ort01-exemple",
+            "accessToken": "faux-jeton-acces",
+            "refreshToken": "faux-jeton-renouvellement",
             "expiresAt": 1797526800000,
             "scopes": ["user:inference", "user:profile"],
             "subscriptionType": "max"
@@ -84,7 +84,7 @@ mod tests {
     #[test]
     fn reads_token_and_expiry() {
         let token = parse(SAMPLE).unwrap();
-        assert_eq!(token.expose(), "sk-ant-oat01-exemple");
+        assert_eq!(token.expose(), "faux-jeton-acces");
         assert_eq!(token.expires_at.unwrap().timestamp(), 1_797_526_800);
     }
 
@@ -92,7 +92,7 @@ mod tests {
     fn debug_never_shows_the_secret() {
         let token = parse(SAMPLE).unwrap();
         let shown = format!("{token:?}");
-        assert!(!shown.contains("sk-ant"), "{shown}");
+        assert!(!shown.contains("faux-jeton"), "{shown}");
         assert!(shown.contains("[REDACTED]"));
     }
 
