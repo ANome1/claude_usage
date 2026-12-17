@@ -198,6 +198,8 @@ impl eframe::App for WidgetApp {
             .min(panel.height() / self.content_height)
             .max(0.3);
         let content_left = panel.center().x - style::BASE_WIDTH * scale / 2.0;
+        let content_top =
+            panel.top() + ((panel.height() - self.content_height * scale) / 2.0).max(0.0);
         let painter = ui.painter().clone();
         let locked = self.config.locked;
         let now = Local::now();
@@ -219,7 +221,7 @@ impl eframe::App for WidgetApp {
             painter: &painter,
             left: content_left + style::PADDING.x * scale,
             right: content_left + (style::BASE_WIDTH - style::PADDING.x) * scale,
-            y: panel.top() + style::PADDING.y * scale,
+            y: content_top + style::PADDING.y * scale,
             scale,
         };
         draw_limits(ui, &mut pen, &self.limits, now);
@@ -244,7 +246,7 @@ impl eframe::App for WidgetApp {
             resize_grip(ui, &painter, panel, radius);
         }
 
-        let measured = (pen.y - pen.gap() - panel.top()) / scale + style::PADDING.y;
+        let measured = (pen.y - pen.gap() - content_top) / scale + style::PADDING.y;
         if (measured - self.content_height).abs() > 0.5 {
             self.content_height = measured;
             ui.ctx().request_repaint();
@@ -592,10 +594,20 @@ fn draw_tasks(pen: &mut Pen, local: Option<&LocalSnapshot>) {
         );
         match (&entry.list.current, &entry.list.next) {
             (Some(current), _) => {
-                pen.row(
-                    (&format!("▸ {current}"), style::BODY_SIZE, style::TEXT),
-                    None,
+                // Petite case pleine, comme dans les barres : « en cours ». Pas de glyphe,
+                // toutes les polices n'en ont pas.
+                let size = 6.0 * pen.scale;
+                let middle = pen.y + style::BODY_SIZE * pen.scale * 0.65;
+                let marker = Rect::from_min_size(
+                    Pos2::new(pen.left, middle - size / 2.0),
+                    Vec2::splat(size),
                 );
+                pen.painter
+                    .rect_filled(marker, 1.5 * pen.scale, style::CELL_FULL);
+                let indent = size + 7.0 * pen.scale;
+                pen.left += indent;
+                pen.row((current, style::BODY_SIZE, style::TEXT), None);
+                pen.left -= indent;
             }
             (None, Some(next)) => {
                 pen.row(
