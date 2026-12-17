@@ -48,7 +48,10 @@ impl LimitsError {
 impl fmt::Display for LimitsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            LimitsError::NotSignedIn => write!(f, "Connecte Claude Code à ton abonnement (/login)"),
+            LimitsError::NotSignedIn => write!(
+                f,
+                "Limites indisponibles : lance `claude` dans un terminal et fais /login"
+            ),
             LimitsError::Expired => {
                 write!(f, "Session expirée : ouvre Claude Code pour la renouveler")
             }
