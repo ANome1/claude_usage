@@ -7,15 +7,17 @@ use windows_sys::Win32::Graphics::Dwm::{
 use windows_sys::Win32::UI::Controls::MARGINS;
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
-    WM_NCCALCSIZE,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SetWindowDisplayAffinity, SetWindowPos, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_NCCALCSIZE,
 };
 
 const SUBCLASS_ID: usize = 1;
 
 use crate::journal;
 
-pub fn apply(window: &impl HasWindowHandle) {
+/// `hide_from_capture` : en verre liquide, le widget ne doit pas apparaître dans sa
+/// propre capture du fond (ni dans les captures d'écran).
+pub fn apply(window: &impl HasWindowHandle, hide_from_capture: bool) {
     let hwnd = match window.window_handle().map(|handle| handle.as_raw()) {
         Ok(RawWindowHandle::Win32(handle)) => handle.hwnd.get() as HWND,
         Ok(_) => return,
@@ -41,6 +43,17 @@ pub fn apply(window: &impl HasWindowHandle) {
         journal::error("ombre de fenêtre non retirée", format!("{result:#x}"));
     }
     remove_top_line(hwnd);
+    let affinity = if hide_from_capture {
+        WDA_EXCLUDEFROMCAPTURE
+    } else {
+        WDA_NONE
+    };
+    if unsafe { SetWindowDisplayAffinity(hwnd, affinity) } == 0 {
+        journal::error(
+            "exclusion des captures refusée",
+            std::io::Error::last_os_error(),
+        );
+    }
 }
 
 fn remove_top_line(hwnd: HWND) {

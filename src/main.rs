@@ -7,6 +7,7 @@ compile_error!(
 
 mod app;
 mod autostart;
+mod backdrop;
 mod borderless;
 mod config;
 mod fonts;
@@ -25,6 +26,10 @@ use usage_core::paths::ClaudePaths;
 use crate::source::{Demo, LimitsSource, LocalSource, UsageApi};
 
 fn main() -> eframe::Result {
+    if let Some(target) = backdrop::helper_target() {
+        backdrop::run_helper(target);
+        return Ok(());
+    }
     let Some(_instance) = single_instance::acquire() else {
         return Ok(());
     };

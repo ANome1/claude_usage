@@ -2,8 +2,8 @@ use std::sync::mpsc::TryRecvError;
 
 use chrono::{DateTime, Duration, Local};
 use eframe::egui::{
-    self, Align2, Color32, CursorIcon, FontId, Pos2, Rect, Sense, Stroke, TextFormat, Vec2,
-    ViewportCommand,
+    self, Align2, Color32, CursorIcon, FontId, Pos2, Rect, Sense, Stroke, StrokeKind, TextFormat,
+    Vec2, ViewportCommand,
     text::{LayoutJob, TextWrapping},
 };
 use usage_core::format;
@@ -11,11 +11,12 @@ use usage_core::limits::{Limits, LimitsError, Window};
 use usage_core::local::LocalSnapshot;
 
 use crate::autostart;
+use crate::backdrop::Backdrop;
 use crate::borderless;
 use crate::config::{Config, Section};
 use crate::fonts;
 use crate::journal;
-use crate::style;
+use crate::style::{self, Look, Theme};
 use crate::tray::Tray;
 use crate::worker::{Msg, Workers};
 
@@ -31,6 +32,8 @@ pub enum Action {
     ToggleLock,
     ToggleAutostart,
     ToggleSection(Section),
+    SetLook(Look),
+    SetTheme(Theme),
     Quit,
 }
 
@@ -57,6 +60,7 @@ pub struct WidgetApp {
     /// Poignée de taille en cours de glissement : échelle et largeur au départ, et
     /// distance entre le pointeur et le bord droit.
     grip_drag: Option<GripDrag>,
+    backdrop: Backdrop,
 }
 
 #[derive(Clone, Copy)]
@@ -68,7 +72,14 @@ struct GripDrag {
 
 impl WidgetApp {
     pub fn new(ctx: &egui::Context, config: Config, workers: Workers) -> Self {
-        let tray = match Tray::new(ctx, config.locked, autostart::is_enabled(), config.sections) {
+        let tray = match Tray::new(
+            ctx,
+            config.locked,
+            autostart::is_enabled(),
+            config.sections,
+            config.look,
+            config.theme,
+        ) {
             Ok(tray) => Some(tray),
             Err(error) => {
                 journal::error("icône de notification indisponible", error);
@@ -85,6 +96,7 @@ impl WidgetApp {
             restyle: true,
             content_height: style::DEFAULT_SIZE.y,
             grip_drag: None,
+            backdrop: Backdrop::new(),
         }
     }
 
@@ -152,6 +164,24 @@ impl WidgetApp {
                 self.save_config();
                 if let Some(tray) = &self.tray {
                     tray.set_section(section, self.config.sections.shows(section));
+                }
+            }
+            Action::SetLook(look) => {
+                self.config.look = look;
+                if look == Look::Classic {
+                    self.backdrop.stop();
+                }
+                self.restyle = true;
+                self.save_config();
+                if let Some(tray) = &self.tray {
+                    tray.set_look(look);
+                }
+            }
+            Action::SetTheme(theme) => {
+                self.config.theme = theme;
+                self.save_config();
+                if let Some(tray) = &self.tray {
+                    tray.set_theme(theme);
                 }
             }
             Action::Quit => ctx.send_viewport_cmd(ViewportCommand::Close),
@@ -254,7 +284,7 @@ impl eframe::App for WidgetApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         if std::mem::take(&mut self.restyle) {
-            borderless::apply(frame);
+            borderless::apply(frame, self.config.look == Look::Glass);
         }
         self.remember_window(ui.ctx());
 
@@ -279,7 +309,30 @@ impl eframe::App for WidgetApp {
         }
 
         let radius = (style::PANEL_RADIUS * scale).min(panel.height() / 2.0);
-        painter.rect_filled(panel, radius, style::PANEL_FILL);
+        let theme = self.config.theme;
+        if self.config.look == Look::Glass {
+            self.backdrop.update(ui.ctx(), frame);
+        }
+        match self.backdrop.texture() {
+            Some(texture) if self.config.look == Look::Glass => {
+                let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+                painter.add(
+                    egui::epaint::RectShape::filled(panel, radius, Color32::WHITE)
+                        .with_texture(texture.id(), uv),
+                );
+                painter.rect_filled(panel, radius, theme.glass_tint());
+                painter.add(sheen(panel.shrink(1.5), radius - 1.5));
+                painter.rect_stroke(
+                    panel.shrink(0.5),
+                    radius,
+                    Stroke::new(1.0, style::RIM),
+                    StrokeKind::Inside,
+                );
+            }
+            _ => {
+                painter.rect_filled(panel, radius, theme.panel());
+            }
+        }
 
         let mut pen = Pen {
             painter: &painter,
@@ -287,6 +340,7 @@ impl eframe::App for WidgetApp {
             right: content_left + (style::BASE_WIDTH - style::PADDING.x) * scale,
             y: content_top + style::PADDING.y * scale,
             scale,
+            theme,
         };
         let shown: Vec<Section> = Section::ALL
             .into_iter()
@@ -316,7 +370,7 @@ impl eframe::App for WidgetApp {
 
         if let Some(problem) = problem_text(&self.limits, now) {
             let center = Pos2::new(panel.right() - 14.0 * scale, panel.top() + 12.0 * scale);
-            painter.circle_filled(center, 3.0 * scale, style::CORAL);
+            painter.circle_filled(center, 3.0 * scale, style::ALERT);
             ui.allocate_rect(
                 Rect::from_center_size(center, Vec2::splat(16.0 * scale)),
                 Sense::hover(),
@@ -353,6 +407,7 @@ struct Pen<'a> {
     right: f32,
     y: f32,
     scale: f32,
+    theme: Theme,
 }
 
 impl Pen<'_> {
@@ -498,7 +553,7 @@ fn draw_limits(ui: &mut egui::Ui, pen: &mut Pen, state: &LimitsState, now: DateT
         for (model, window) in &limits.per_model {
             let text = format!("{model} · {} sur 7 j", format::percent(window.used_percent));
             let color = if window.used_percent >= style::ALERT_PERCENT {
-                style::CORAL
+                pen.theme.accent()
             } else {
                 style::TEXT_FAINT
             };
@@ -512,7 +567,7 @@ fn draw_limits(ui: &mut egui::Ui, pen: &mut Pen, state: &LimitsState, now: DateT
             Align2::LEFT_TOP,
             text,
             style::SMALL_SIZE,
-            style::CORAL,
+            style::ALERT,
             pen.width(),
             2,
         );
@@ -560,13 +615,20 @@ fn meter(
         let min = Pos2::new(bar_left + index as f32 * step, pen.y);
         let rect = Rect::from_min_size(min, Vec2::splat(cell));
         let fill = used.map_or(0.0, |u| style::cell_fill(u, index));
-        pen.painter
-            .rect_filled(rect, style::CELL_RADIUS * s, style::cell_color(fill, alert));
+        pen.painter.rect_filled(
+            rect,
+            style::CELL_RADIUS * s,
+            pen.theme.meter_cell(fill, alert),
+        );
     }
     let bar = Rect::from_min_size(Pos2::new(bar_left, pen.y), Vec2::new(bar_width, cell));
 
     if let Some(used) = used {
-        let color = if alert { style::CORAL } else { style::TEXT };
+        let color = if alert {
+            pen.theme.accent()
+        } else {
+            style::TEXT
+        };
         pen.text(
             Pos2::new(pen.right, middle),
             Align2::RIGHT_CENTER,
@@ -662,13 +724,13 @@ fn draw_sessions(pen: &mut Pen, local: Option<&LocalSnapshot>, now: DateTime<Loc
         return pen.end_section();
     }
     for session in local.sessions.iter().take(style::MAX_SESSIONS) {
-        // Point corail : la session travaille en ce moment (activité < 5 min).
+        // Point couleur d'accent : la session travaille en ce moment (activité < 5 min).
         let dot = 3.0 * pen.scale;
         let middle = pen.y + style::SMALL_SIZE * pen.scale * 0.65;
         let dot_color = if session.live {
-            style::CORAL
+            pen.theme.accent()
         } else {
-            style::CELL_EMPTY
+            pen.theme.cell_empty()
         };
         pen.painter
             .circle_filled(Pos2::new(pen.left + dot, middle), dot, dot_color);
@@ -737,6 +799,33 @@ fn draw_scheduled(pen: &mut Pen, local: Option<&LocalSnapshot>, now: DateTime<Lo
         };
         pen.row((&text, style::SMALL_SIZE, style::TEXT_FAINT), None);
     }
+}
+
+/// Reflet en haut du verre, qui s'efface vers le milieu. Repris de contrib-widget.
+fn sheen(panel: Rect, radius: f32) -> egui::Shape {
+    let top = panel.top();
+    let bottom = panel.center().y;
+    let r = radius.min(bottom - top);
+    let mut outline = vec![Pos2::new(panel.left(), bottom)];
+    let steps = 8;
+    for (cx, from) in [(panel.left() + r, 180.0f32), (panel.right() - r, 270.0)] {
+        for i in 0..=steps {
+            let angle = (from + 90.0 * i as f32 / steps as f32).to_radians();
+            outline.push(Pos2::new(cx + r * angle.cos(), top + r + r * angle.sin()));
+        }
+    }
+    outline.push(Pos2::new(panel.right(), bottom));
+    let color = |y: f32| style::SHEEN.gamma_multiply(1.0 - (y - top) / (bottom - top));
+    let mut mesh = egui::Mesh::default();
+    let center = Pos2::new(panel.center().x, (top + bottom) / 2.0);
+    mesh.colored_vertex(center, color(center.y));
+    for point in &outline {
+        mesh.colored_vertex(*point, color(point.y));
+    }
+    for i in 1..outline.len() as u32 {
+        mesh.add_triangle(0, i, i + 1);
+    }
+    egui::Shape::mesh(mesh)
 }
 
 fn problem_text(state: &LimitsState, now: DateTime<Local>) -> Option<String> {

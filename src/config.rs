@@ -6,7 +6,7 @@ use eframe::egui::{Pos2, Vec2};
 use serde::{Deserialize, Serialize};
 
 use crate::journal;
-use crate::style;
+use crate::style::{self, Look, Theme};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -19,6 +19,8 @@ pub struct Config {
     /// Taille du contenu : 1 = taille de référence. La fenêtre prend la taille du contenu.
     pub scale: f32,
     pub sections: Sections,
+    pub look: Look,
+    pub theme: Theme,
 }
 
 /// Blocs que le widget affiche, réglables depuis le menu « Éléments affichés ».
@@ -100,6 +102,8 @@ impl Default for Config {
             locked: false,
             scale: 1.0,
             sections: Sections::default(),
+            look: Look::default(),
+            theme: Theme::default(),
         }
     }
 }
@@ -219,6 +223,14 @@ mod tests {
         let back: Config = serde_json::from_str(&text).unwrap();
         assert!(!back.sections.shows(Section::Sessions));
         assert!(back.sections.shows(Section::Limits));
+    }
+
+    #[test]
+    fn look_and_theme_are_read_by_name() {
+        let config: Config =
+            serde_json::from_str(r#"{ "look": "classic", "theme": "amber" }"#).unwrap();
+        assert_eq!(config.look, Look::Classic);
+        assert_eq!(config.theme, Theme::Amber);
     }
 
     #[test]

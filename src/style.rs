@@ -2,6 +2,7 @@
 //! se lisent comme une famille sur le même fond d'écran violet.
 
 use eframe::egui::{Color32, Vec2};
+use serde::{Deserialize, Serialize};
 
 /// Largeur de référence : à cette largeur, l'échelle vaut 1. La hauteur suit le contenu.
 pub const BASE_WIDTH: f32 = 300.0;
@@ -19,17 +20,140 @@ pub const CELLS: usize = 10;
 pub const CELL: f32 = 14.0;
 pub const CELL_RADIUS: f32 = 4.0;
 
-/// Fond du panneau : indigo foncé à ~42 % d'opacité, identique à contrib-widget.
-pub const PANEL_FILL: Color32 = Color32::from_rgba_premultiplied(8, 5, 29, 107);
-/// Corail du reflet de l'œil : sert d'alerte (limite presque atteinte, problème)
-/// et de témoin de session active. Jamais décoratif.
-pub const CORAL: Color32 = Color32::from_rgb(255, 122, 122);
+/// Reflet du haut et liseré du verre liquide, repris de contrib-widget.
+pub const SHEEN: Color32 = Color32::from_rgba_premultiplied(22, 22, 22, 22);
+pub const RIM: Color32 = Color32::from_rgba_premultiplied(40, 40, 40, 40);
+/// Corail des erreurs : reste le même quel que soit le thème.
+pub const ALERT: Color32 = Color32::from_rgb(255, 122, 122);
+
+const PANEL_ALPHA: u8 = 107;
+const GLASS_TINT_ALPHA: u8 = 77;
+const CELL_EMPTY_ALPHA: u8 = 20;
+const CELL_FULL_ALPHA: u8 = 200;
+
+/// Rendu du panneau, comme dans contrib-widget (branche sandbox/liquid-glass).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Look {
+    Classic,
+    #[default]
+    Glass,
+}
+
+impl Look {
+    pub const ALL: [Look; 2] = [Look::Classic, Look::Glass];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Look::Classic => "Classique",
+            Look::Glass => "Verre liquide",
+        }
+    }
+}
+
+/// Mêmes six thèmes que contrib-widget, pour que les deux widgets s'accordent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    Violet,
+    Blue,
+    Green,
+    Pink,
+    Amber,
+    Graphite,
+}
+
+struct Palette {
+    panel: [u8; 3],
+    cell: [u8; 3],
+    accent: [u8; 3],
+}
+
+impl Theme {
+    pub const ALL: [Theme; 6] = [
+        Theme::Violet,
+        Theme::Blue,
+        Theme::Green,
+        Theme::Pink,
+        Theme::Amber,
+        Theme::Graphite,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Theme::Violet => "Violet",
+            Theme::Blue => "Bleu nuit",
+            Theme::Green => "Vert",
+            Theme::Pink => "Rose",
+            Theme::Amber => "Ambre",
+            Theme::Graphite => "Graphite",
+        }
+    }
+
+    fn palette(self) -> Palette {
+        let (panel, cell, accent) = match self {
+            Theme::Violet => ([19, 12, 69], [255, 255, 255], [255, 122, 122]),
+            Theme::Blue => ([8, 24, 70], [175, 212, 255], [255, 196, 102]),
+            Theme::Green => ([6, 40, 24], [110, 230, 150], [255, 122, 122]),
+            Theme::Pink => ([62, 12, 42], [255, 178, 214], [255, 228, 140]),
+            Theme::Amber => ([56, 32, 6], [255, 204, 120], [130, 200, 255]),
+            Theme::Graphite => ([22, 22, 26], [235, 235, 240], [255, 122, 122]),
+        };
+        Palette {
+            panel,
+            cell,
+            accent,
+        }
+    }
+
+    pub fn panel(self) -> Color32 {
+        let [r, g, b] = self.palette().panel;
+        Color32::from_rgba_unmultiplied(r, g, b, PANEL_ALPHA)
+    }
+
+    pub fn glass_tint(self) -> Color32 {
+        let [r, g, b] = self.palette().panel;
+        Color32::from_rgba_unmultiplied(r, g, b, GLASS_TINT_ALPHA)
+    }
+
+    fn cell_alpha(self, alpha: u8) -> Color32 {
+        let [r, g, b] = self.palette().cell;
+        Color32::from_rgba_unmultiplied(r, g, b, alpha)
+    }
+
+    pub fn cell_empty(self) -> Color32 {
+        self.cell_alpha(CELL_EMPTY_ALPHA)
+    }
+
+    pub fn cell_full(self) -> Color32 {
+        self.cell_alpha(CELL_FULL_ALPHA)
+    }
+
+    /// Couleur de la case « aujourd'hui » dans contrib-widget : ici limite presque
+    /// atteinte et session qui travaille.
+    pub fn accent(self) -> Color32 {
+        let [r, g, b] = self.palette().accent;
+        Color32::from_rgb(r, g, b)
+    }
+
+    /// Case de barre selon la part de ses 10 % déjà consommée (0 à 1).
+    pub fn meter_cell(self, fill: f32, alert: bool) -> Color32 {
+        let full = if alert {
+            self.accent()
+        } else {
+            self.cell_full()
+        };
+        if fill <= 0.0 {
+            return self.cell_empty();
+        }
+        lerp(self.cell_empty(), full, fill.min(1.0))
+    }
+}
 
 pub const TEXT: Color32 = Color32::from_rgba_premultiplied(230, 230, 230, 230);
 pub const TEXT_DIM: Color32 = Color32::from_rgba_premultiplied(150, 150, 150, 150);
 pub const TEXT_FAINT: Color32 = Color32::from_rgba_premultiplied(95, 95, 95, 95);
-pub const CELL_EMPTY: Color32 = Color32::from_rgba_premultiplied(20, 20, 20, 20);
-pub const CELL_FULL: Color32 = Color32::from_rgba_premultiplied(200, 200, 200, 200);
 pub const RULE: Color32 = Color32::from_rgba_premultiplied(22, 22, 22, 22);
 
 /// À partir de ce taux, une barre passe en corail.
@@ -46,15 +170,6 @@ pub const FIGURE_SIZE: f32 = 17.0;
 /// Combien de sessions et de planifications au plus.
 pub const MAX_SESSIONS: usize = 4;
 pub const MAX_SCHEDULED: usize = 3;
-
-/// Couleur d'une case de barre selon la part de ses 10 % déjà consommée (0 à 1).
-pub fn cell_color(fill: f32, alert: bool) -> Color32 {
-    let full = if alert { CORAL } else { CELL_FULL };
-    if fill <= 0.0 {
-        return CELL_EMPTY;
-    }
-    lerp(CELL_EMPTY, full, fill.min(1.0))
-}
 
 fn lerp(from: Color32, to: Color32, t: f32) -> Color32 {
     let [r0, g0, b0, a0] = from.to_array();
@@ -84,8 +199,10 @@ mod tests {
 
     #[test]
     fn empty_and_full_cells_use_palette_ends() {
-        assert_eq!(cell_color(0.0, false), CELL_EMPTY);
-        assert_eq!(cell_color(1.0, false), CELL_FULL);
-        assert_eq!(cell_color(1.0, true), CORAL);
+        for theme in Theme::ALL {
+            assert_eq!(theme.meter_cell(0.0, false), theme.cell_empty());
+            assert_eq!(theme.meter_cell(1.0, false), theme.cell_full());
+            assert_eq!(theme.meter_cell(1.0, true), theme.accent());
+        }
     }
 }

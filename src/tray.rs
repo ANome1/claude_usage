@@ -11,6 +11,7 @@ use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, 
 
 use crate::app::Action;
 use crate::config::{Section, Sections};
+use crate::style::{Look, Theme};
 
 pub struct Tray {
     _icon: TrayIcon,
@@ -20,6 +21,8 @@ pub struct Tray {
     locked: CheckMenuItem,
     autostart: CheckMenuItem,
     sections: Vec<(Section, CheckMenuItem)>,
+    looks: Vec<(Look, CheckMenuItem)>,
+    themes: Vec<(Theme, CheckMenuItem)>,
 }
 
 impl Tray {
@@ -28,7 +31,29 @@ impl Tray {
         locked: bool,
         autostart: bool,
         shown: Sections,
+        look: Look,
+        theme: Theme,
     ) -> Result<Self, String> {
+        let looks: Vec<(Look, CheckMenuItem)> = Look::ALL
+            .iter()
+            .map(|&l| (l, CheckMenuItem::new(l.label(), true, l == look, None)))
+            .collect();
+        let themes: Vec<(Theme, CheckMenuItem)> = Theme::ALL
+            .iter()
+            .map(|&t| (t, CheckMenuItem::new(t.label(), true, t == theme, None)))
+            .collect();
+        let look_items: Vec<&dyn IsMenuItem> = looks
+            .iter()
+            .map(|(_, item)| item as &dyn IsMenuItem)
+            .collect();
+        let theme_items: Vec<&dyn IsMenuItem> = themes
+            .iter()
+            .map(|(_, item)| item as &dyn IsMenuItem)
+            .collect();
+        let look_menu =
+            Submenu::with_items("Style", true, &look_items).map_err(|e| e.to_string())?;
+        let theme_menu =
+            Submenu::with_items("Couleur", true, &theme_items).map_err(|e| e.to_string())?;
         let sections: Vec<(Section, CheckMenuItem)> = Section::ALL
             .iter()
             .map(|section| {
@@ -55,6 +80,8 @@ impl Tray {
             &refresh,
             &PredefinedMenuItem::separator(),
             &sections_menu,
+            &look_menu,
+            &theme_menu,
             &locked_item,
             &autostart_item,
             &PredefinedMenuItem::separator(),
@@ -69,6 +96,16 @@ impl Tray {
             (autostart_item.id().clone(), Action::ToggleAutostart),
             (quit.id().clone(), Action::Quit),
         ];
+        ids.extend(
+            looks
+                .iter()
+                .map(|(l, item)| (item.id().clone(), Action::SetLook(*l))),
+        );
+        ids.extend(
+            themes
+                .iter()
+                .map(|(t, item)| (item.id().clone(), Action::SetTheme(*t))),
+        );
         ids.extend(
             sections
                 .iter()
@@ -114,6 +151,8 @@ impl Tray {
             locked: locked_item,
             autostart: autostart_item,
             sections,
+            looks,
+            themes,
         })
     }
 
@@ -141,6 +180,18 @@ impl Tray {
     pub fn set_section(&self, section: Section, value: bool) {
         if let Some((_, item)) = self.sections.iter().find(|(s, _)| *s == section) {
             item.set_checked(value);
+        }
+    }
+
+    pub fn set_look(&self, look: Look) {
+        for (l, item) in &self.looks {
+            item.set_checked(*l == look);
+        }
+    }
+
+    pub fn set_theme(&self, theme: Theme) {
+        for (t, item) in &self.themes {
+            item.set_checked(*t == theme);
         }
     }
 
