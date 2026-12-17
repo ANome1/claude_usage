@@ -53,17 +53,6 @@ fn main() {
         &render_grid(&[classic, glass], 2, now),
         &out.join("styles.png"),
     );
-
-    let compact = [Section::Limits, Section::Today];
-    let themes: Vec<Shot> = Theme::ALL
-        .into_iter()
-        .map(|theme| Shot {
-            look: Look::Glass,
-            theme,
-            sections: &compact,
-        })
-        .collect();
-    save(&render_grid(&themes, 3, now), &out.join("themes.png"));
 }
 
 #[derive(Clone, Copy)]
@@ -242,47 +231,15 @@ struct Canvas {
 }
 
 impl Canvas {
-    /// Fond indigo et violet, avec des reflets corail, dans l'esprit du bureau de Nome.
+    /// Fond uni sombre : le panneau seul, sans décor.
     fn background(size: Vec2) -> Self {
         let width = (size.x * PPP) as usize;
         let height = (size.y * PPP) as usize;
-        let glows: [(f32, f32, f32, [f32; 3], f32); 4] = [
-            (0.15, 0.10, 0.55, [0.55, 0.25, 0.85], 0.9),
-            (0.85, 0.30, 0.45, [1.00, 0.45, 0.40], 0.75),
-            (0.45, 0.95, 0.50, [0.95, 0.30, 0.45], 0.6),
-            (0.70, 0.80, 0.30, [0.35, 0.40, 1.00], 0.6),
-        ];
-        let mut pixels = Vec::with_capacity(width * height);
-        let aspect = width as f32 / height as f32;
-        for y in 0..height {
-            for x in 0..width {
-                let u = x as f32 / width as f32;
-                let v = y as f32 / height as f32;
-                let mut rgb = [0.07 + 0.06 * v, 0.05 + 0.03 * v, 0.17 + 0.10 * (1.0 - v)];
-                for (cx, cy, radius, color, strength) in glows {
-                    let dx = (u - cx) * aspect.min(3.0);
-                    let dy = v - cy;
-                    let d = (dx * dx + dy * dy).sqrt() / radius;
-                    let k = strength * (-d * d * 2.5).exp();
-                    for i in 0..3 {
-                        rgb[i] += color[i] * k * 0.55;
-                    }
-                }
-                // Fines stries diagonales : le verre a quelque chose à flouter.
-                let stripe = ((u * aspect * 9.0 + v * 6.0) * std::f32::consts::TAU).sin();
-                let stripe = stripe.max(0.0).powi(12) * 0.07;
-                pixels.push([
-                    (rgb[0] + stripe).min(1.0),
-                    (rgb[1] + stripe * 0.8).min(1.0),
-                    (rgb[2] + stripe).min(1.0),
-                    1.0,
-                ]);
-            }
-        }
+        let color = [22.0 / 255.0, 20.0 / 255.0, 28.0 / 255.0, 1.0];
         Self {
             width,
             height,
-            pixels,
+            pixels: vec![color; width * height],
         }
     }
 
