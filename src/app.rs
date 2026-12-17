@@ -315,6 +315,21 @@ impl Pen<'_> {
         color: Color32,
         max_width: f32,
     ) -> Rect {
+        self.text_rows(pos, align, text, size, color, max_width, 1)
+    }
+
+    /// Comme `text`, sur `max_rows` lignes au plus, coupées entre les mots.
+    #[allow(clippy::too_many_arguments)]
+    fn text_rows(
+        &self,
+        pos: Pos2,
+        align: Align2,
+        text: &str,
+        size: f32,
+        color: Color32,
+        max_width: f32,
+        max_rows: usize,
+    ) -> Rect {
         let mut job = LayoutJob::single_section(
             text.to_owned(),
             TextFormat {
@@ -325,8 +340,8 @@ impl Pen<'_> {
         );
         job.wrap = TextWrapping {
             max_width: max_width.max(1.0),
-            max_rows: 1,
-            break_anywhere: true,
+            max_rows,
+            break_anywhere: max_rows == 1,
             overflow_character: Some('…'),
         };
         let galley = self.painter.layout_job(job);
@@ -404,15 +419,16 @@ fn draw_limits(ui: &mut egui::Ui, pen: &mut Pen, state: &LimitsState, now: DateT
     }
     if let Some(text) = message {
         let y = pen.y;
-        pen.text(
+        let rect = pen.text_rows(
             Pos2::new(pen.left, y),
             Align2::LEFT_TOP,
             text,
             style::SMALL_SIZE,
             style::CORAL,
             pen.width(),
+            2,
         );
-        pen.y += style::SMALL_SIZE * pen.scale * 1.3;
+        pen.y += rect.height() + 2.0 * pen.scale;
     }
 }
 
