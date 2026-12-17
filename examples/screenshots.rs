@@ -53,6 +53,17 @@ fn main() {
         &render_grid(&[classic, glass], 2, now),
         &out.join("styles.png"),
     );
+
+    let compact = [Section::Limits, Section::Today];
+    let themes: Vec<Shot> = Theme::ALL
+        .into_iter()
+        .map(|theme| Shot {
+            look: Look::Classic,
+            theme,
+            sections: &compact,
+        })
+        .collect();
+    save(&render_grid(&themes, 3, now), &out.join("themes.png"));
 }
 
 #[derive(Clone, Copy)]
