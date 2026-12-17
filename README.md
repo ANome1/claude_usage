@@ -1,2 +1,53 @@
 # claude_usage
 
+Widget de bureau Windows qui montre où en est ta consommation Claude : limites de l'abonnement, tokens du jour, tâches des sessions Claude Code et tâches planifiées. Écrit en Rust avec egui, même famille visuelle que [contrib-widget](https://github.com/ANome1/Github_widget).
+
+## Ce qu'il affiche
+
+| Bloc | Contenu | Source | Fréquence |
+|---|---|---|---|
+| **5 H / 7 J** | part utilisée des limites 5 h et semaine, en 10 cases de 10 %, heure de remise à zéro ; corail à partir de 80 % | endpoint que Claude Code interroge pour `/usage` | 5 min |
+| **Aujourd'hui** | tokens depuis minuit (entrée, sortie, cache), nombre de réponses, session active | journaux `%USERPROFILE%\.claude\projects\**\*.jsonl` | 1 min |
+| **Tâches** | listes de tâches non terminées des sessions des 12 dernières heures : avancement, tâche en cours, suivante | `.claude\tasks\` et `.claude\todos\` | 1 min |
+| **Planifié** | prochains passages des tâches planifiées locales de l'app desktop | `%APPDATA%\Claude\claude-code-sessions\**\scheduled-tasks.json` | 1 min |
+
+Panneau translucide posé sous les fenêtres, sans bordure ni entrée dans la barre des tâches. La largeur règle l'échelle, la hauteur suit le contenu. Clic droit ou icône de notification : afficher/masquer, rafraîchir maintenant, verrouiller la position, démarrer avec Windows, quitter.
+
+### Limites connues
+
+- L'endpoint des limites n'est pas documenté par Anthropic. S'il change, le bloc 5 H / 7 J affiche « Réponse illisible » et le reste continue.
+- Les tâches planifiées **dans le cloud** ne sont pas sur le disque : seules les tâches locales de l'app desktop apparaissent.
+- Le format de `scheduled-tasks.json` n'est pas documenté non plus : la lecture est volontairement permissive.
+
+## Identifiants et vie privée
+
+Le widget ne demande aucun jeton. À chaque rafraîchissement des limites, il relit le jeton OAuth que Claude Code range dans `%USERPROFILE%\.claude\.credentials.json`, l'envoie uniquement à `api.anthropic.com`, et ne le garde ni sur disque, ni dans le journal, ni en mémoire entre deux appels. Il ne renouvelle jamais ce jeton lui-même : s'il a expiré, ouvre Claude Code, qui s'en charge.
+
+Tous les autres fichiers sont lus en lecture seule ; le widget n'écrit que ses propres réglages et son journal.
+
+`CLAUDE_CONFIG_DIR` est respecté si tu l'as défini.
+
+## Installer
+
+Prérequis pour fabriquer l'installeur : Rust, Build Tools Visual Studio (outils C++), [Inno Setup 6](https://jrsoftware.org/isinfo.php).
+
+Double-clique sur `installer\build-setup.cmd` : il compile en release et produit `dist\Claude-Usage-Setup-<version>.exe`. L'installation se fait sans droits administrateur dans `%LOCALAPPDATA%\Programs\Claude Usage`, avec une case « Démarrer avec Windows ». La version vient uniquement de `Cargo.toml`.
+
+## Fichiers
+
+| Emplacement | Contenu |
+|---|---|
+| `%APPDATA%\claude-usage\config.json` | position, taille, verrou |
+| `%LOCALAPPDATA%\claude-usage\widget.log` | erreurs (réseau, fichiers, config), sans le jeton |
+
+## Développer
+
+```powershell
+cargo run                               # avec tes vraies données
+$env:CLAUDE_USAGE_DEMO=1; cargo run     # données factices, sans réseau ni fichiers
+cargo test
+```
+
+La logique (`src/core/`, crate `usage_core`) ne dépend ni d'egui ni de Windows : `cargo test --lib` passe sur n'importe quel système. L'UI et l'intégration Windows sont dans `src/*.rs`.
+
+L'icône (`assets/icon.ico`) est générée par `python assets/gen_icon.py assets/icon.ico`.
