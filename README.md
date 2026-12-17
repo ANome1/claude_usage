@@ -2,6 +2,9 @@
 
 Widget de bureau Windows qui montre où en est ta consommation Claude : limites de l'abonnement, tokens du jour, sessions Claude Code en cours et tâches planifiées. Écrit en Rust avec egui, même famille visuelle que [contrib-widget](https://github.com/ANome1/Github_widget).
 
+![Le widget en style classique (à gauche) et en verre liquide (à droite)](docs/styles.png)
+
+*Classique à gauche, verre liquide à droite. Données de démonstration.*
 
 ## Ce qu'il affiche
 
