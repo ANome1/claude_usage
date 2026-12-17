@@ -206,9 +206,6 @@ fn spawn_helper(
                 return;
             }
             let image = glass(width, height, &pixels);
-            if let Some(path) = std::env::var_os("CLAUDE_USAGE_GLASS_DUMP") {
-                dump(&path, &image);
-            }
             if let Ok(mut slot) = latest.lock() {
                 *slot = Some(image);
             }
@@ -216,15 +213,6 @@ fn spawn_helper(
         }
     });
     Ok(child)
-}
-
-fn dump(path: &std::ffi::OsStr, image: &ColorImage) {
-    let [width, height] = image.resolution();
-    let mut ppm = format!("P6 {width} {height} 255\n").into_bytes();
-    for p in image.pixels() {
-        ppm.extend_from_slice(&[p.r(), p.g(), p.b()]);
-    }
-    let _ = std::fs::write(path, ppm);
 }
 
 fn hwnd(window: &impl HasWindowHandle) -> Option<HWND> {
