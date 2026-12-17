@@ -1,14 +1,14 @@
 # claude_usage
 
-Widget de bureau Windows qui montre où en est ta consommation Claude : limites de l'abonnement, tokens du jour, tâches des sessions Claude Code et tâches planifiées. Écrit en Rust avec egui, même famille visuelle que [contrib-widget](https://github.com/ANome1/Github_widget).
+Widget de bureau Windows qui montre où en est ta consommation Claude : limites de l'abonnement, tokens du jour, sessions Claude Code en cours et tâches planifiées. Écrit en Rust avec egui, même famille visuelle que [contrib-widget](https://github.com/ANome1/Github_widget).
 
 ## Ce qu'il affiche
 
 | Bloc | Contenu | Source | Fréquence |
 |---|---|---|---|
 | **5 H / 7 J** | part utilisée des limites 5 h et semaine, en 10 cases de 10 %, heure de remise à zéro ; corail à partir de 80 % | endpoint que Claude Code interroge pour `/usage` | 5 min |
-| **Aujourd'hui** | tokens depuis minuit (entrée, sortie, cache), nombre de réponses, session active | journaux `%USERPROFILE%\.claude\projects\**\*.jsonl` | 1 min |
-| **Tâches** | listes de tâches non terminées des sessions des 12 dernières heures : avancement, tâche en cours, suivante | `.claude\tasks\` et `.claude\todos\` | 1 min |
+| **Aujourd'hui** | tokens depuis minuit (entrée, sortie, cache), nombre de réponses | journaux `%USERPROFILE%\.claude\projects\**\*.jsonl` | 1 min |
+| **Sessions** | sessions Claude Code actives depuis 2 h : projet, titre (ou tâche en cours), tokens du jour, dernière activité ; point corail si elle travaille en ce moment | mêmes journaux, plus `.claude\tasks\` | 1 min |
 | **Planifié** | prochains passages des tâches planifiées locales de l'app desktop | `%APPDATA%\Claude\claude-code-sessions\**\scheduled-tasks.json` | 1 min |
 
 Panneau translucide posé sous les fenêtres, sans bordure ni entrée dans la barre des tâches. Redimensionne-le par le coin bas droit : le contenu grandit ou rétrécit pour tenir entier dans le panneau, rien n'est coupé. Clic droit ou icône de notification : afficher/masquer, rafraîchir maintenant, verrouiller la position, démarrer avec Windows, quitter.

@@ -4,9 +4,8 @@
 use chrono::{DateTime, Duration, Local, Utc};
 
 use crate::limits::{Limits, Window};
-use crate::local::{LocalSnapshot, ProjectTasks};
+use crate::local::{LocalSnapshot, SessionView};
 use crate::schedule::ScheduledTask;
-use crate::tasks::TaskList;
 use crate::transcripts::Usage;
 
 pub fn limits(now: DateTime<Utc>) -> Limits {
@@ -33,29 +32,34 @@ pub fn local(now: DateTime<Local>) -> LocalSnapshot {
             cache_read: 17_900_000,
             replies: 143,
         },
-        active_project: Some("claude_usage".into()),
-        tasks: vec![
-            ProjectTasks {
+        sessions: vec![
+            SessionView {
+                id: "demo-1".into(),
                 project: Some("claude_usage".into()),
-                list: TaskList {
-                    id: "demo-1".into(),
-                    done: 3,
-                    total: 7,
-                    current: Some("Dessin des barres de limite".into()),
-                    next: Some("Lecture des tâches planifiées".into()),
-                    updated,
+                title: Some("Widget de consommation Claude".into()),
+                current_task: Some("Dessin des barres de limite".into()),
+                last_activity: updated - Duration::minutes(1),
+                today: Usage {
+                    output: 140_000,
+                    cache_read: 9_800_000,
+                    replies: 88,
+                    ..Usage::default()
                 },
+                live: true,
             },
-            ProjectTasks {
+            SessionView {
+                id: "demo-2".into(),
                 project: Some("Github_widget".into()),
-                list: TaskList {
-                    id: "demo-2".into(),
-                    done: 1,
-                    total: 2,
-                    current: None,
-                    next: Some("Mettre à jour le README".into()),
-                    updated,
+                title: Some("Mettre à jour le README".into()),
+                current_task: None,
+                last_activity: updated - Duration::minutes(37),
+                today: Usage {
+                    output: 41_000,
+                    cache_read: 2_300_000,
+                    replies: 21,
+                    ..Usage::default()
                 },
+                live: false,
             },
         ],
         scheduled: vec![

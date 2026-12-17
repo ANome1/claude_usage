@@ -26,6 +26,14 @@ pub struct Usage {
 }
 
 impl Usage {
+    fn add(&mut self, other: Usage) {
+        self.input = self.input.saturating_add(other.input);
+        self.output = self.output.saturating_add(other.output);
+        self.cache_write = self.cache_write.saturating_add(other.cache_write);
+        self.cache_read = self.cache_read.saturating_add(other.cache_read);
+        self.replies = self.replies.saturating_add(other.replies);
+    }
+
     pub fn total(&self) -> u64 {
         self.input
             .saturating_add(self.output)
@@ -34,11 +42,39 @@ impl Usage {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Session {
     /// Nom du dossier de travail de la session (`claude_usage`, pas le chemin complet).
-    pub project: String,
-    pub last_activity: DateTime<Utc>,
+    pub project: Option<String>,
+    pub last_activity: Option<DateTime<Utc>>,
+    /// Titre donné à la session (renommage, titre automatique, résumé), sinon la
+    /// première demande tapée.
+    pub title: Option<String>,
+    title_rank: u8,
+    /// Consommation de cette session depuis minuit.
+    pub today: Usage,
+}
+
+/// D'où vient un titre : un titre plus fiable remplace un titre moins fiable.
+const RANK_PROMPT: u8 = 1;
+const RANK_SUMMARY: u8 = 2;
+const RANK_AI_TITLE: u8 = 3;
+const RANK_CUSTOM_TITLE: u8 = 4;
+const MAX_TITLE_CHARS: usize = 160;
+
+impl Session {
+    fn offer_title(&mut self, raw: &str, rank: u8) {
+        let title = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+        if title.is_empty() || rank < self.title_rank {
+            return;
+        }
+        // La première demande reste le titre ; les titres explicites suivent les renommages.
+        if rank == RANK_PROMPT && self.title_rank == RANK_PROMPT {
+            return;
+        }
+        self.title = Some(title.chars().take(MAX_TITLE_CHARS).collect());
+        self.title_rank = rank;
+    }
 }
 
 /// Compte les tokens du jour en ne relisant que ce qui a été ajouté aux journaux
@@ -61,13 +97,19 @@ struct Line {
     session_id: Option<String>,
     cwd: Option<String>,
     request_id: Option<String>,
+    is_meta: Option<bool>,
     message: Option<Message>,
+    summary: Option<String>,
+    custom_title: Option<String>,
+    ai_title: Option<String>,
+    title: Option<String>,
 }
 
 #[derive(Deserialize)]
 struct Message {
     id: Option<String>,
     usage: Option<RawUsage>,
+    content: Option<serde_json::Value>,
 }
 
 #[derive(Deserialize)]
@@ -87,12 +129,16 @@ impl TodayCounter {
         &self.sessions
     }
 
-    /// La session la plus récemment active, si elle a bougé depuis `since`.
-    pub fn active_session(&self, since: DateTime<Utc>) -> Option<&Session> {
-        self.sessions
-            .values()
-            .filter(|session| session.last_activity >= since)
-            .max_by_key(|session| session.last_activity)
+    /// Sessions qui ont bougé depuis `since`, la plus récente d'abord.
+    pub fn recent_sessions(&self, since: DateTime<Utc>) -> Vec<(&str, &Session)> {
+        let mut recent: Vec<_> = self
+            .sessions
+            .iter()
+            .filter(|(_, session)| session.last_activity.is_some_and(|at| at >= since))
+            .map(|(id, session)| (id.as_str(), session))
+            .collect();
+        recent.sort_by_key(|(_, session)| std::cmp::Reverse(session.last_activity));
+        recent
     }
 
     /// Lit les journaux modifiés aujourd'hui. Une erreur sur un fichier n'arrête pas les autres ;
@@ -127,6 +173,9 @@ impl TodayCounter {
         let mut offset = if len < from { 0 } else { from };
         file.seek(SeekFrom::Start(offset))?;
         let mut reader = BufReader::new(file);
+        let file_session = path
+            .file_stem()
+            .map(|stem| stem.to_string_lossy().into_owned());
         let mut line = Vec::new();
         loop {
             line.clear();
@@ -139,7 +188,7 @@ impl TodayCounter {
             if read <= MAX_LINE
                 && let Ok(text) = std::str::from_utf8(&line)
             {
-                self.ingest(text, day_start);
+                self.ingest_from(text, day_start, file_session.as_deref());
             }
         }
         Ok(offset)
@@ -147,27 +196,55 @@ impl TodayCounter {
 
     /// Prend en compte une ligne de journal. Public pour les tests.
     pub fn ingest(&mut self, text: &str, day_start: DateTime<Utc>) {
-        if !text.contains("\"assistant\"") {
+        self.ingest_from(text, day_start, None);
+    }
+
+    /// `file_session` : nom du fichier, qui est l'identifiant de session pour les
+    /// lignes qui ne le répètent pas (résumés, titres).
+    fn ingest_from(&mut self, text: &str, day_start: DateTime<Utc>, file_session: Option<&str>) {
+        let worth_parsing = ["\"assistant\"", "\"user\"", "itle\"", "\"summary\""]
+            .iter()
+            .any(|needle| text.contains(needle));
+        if !worth_parsing {
             return;
         }
         let Ok(line) = serde_json::from_str::<Line>(text) else {
             return;
         };
-        if line.kind.as_deref() != Some("assistant") {
+        let Some(id) = line.session_id.as_deref().or(file_session) else {
+            return;
+        };
+        let session = self.sessions.entry(id.to_owned()).or_default();
+        if let Some(cwd) = &line.cwd {
+            session.project = Some(project_name(cwd));
+        }
+        if let Some(title) = &line.custom_title {
+            session.offer_title(title, RANK_CUSTOM_TITLE);
+        }
+        if let Some(title) = line.ai_title.as_ref().or(line.title.as_ref()) {
+            session.offer_title(title, RANK_AI_TITLE);
+        }
+        if let Some(summary) = &line.summary {
+            session.offer_title(summary, RANK_SUMMARY);
+        }
+        let kind = line.kind.as_deref();
+        if !matches!(kind, Some("assistant") | Some("user")) {
             return;
         }
         let Some(at) = line.timestamp else { return };
-        if let (Some(id), Some(cwd)) = (&line.session_id, &line.cwd) {
-            let entry = self.sessions.entry(id.clone()).or_insert_with(|| Session {
-                project: project_name(cwd),
-                last_activity: at,
-            });
-            entry.last_activity = entry.last_activity.max(at);
+        session.last_activity = Some(session.last_activity.map_or(at, |last| last.max(at)));
+        let Some(message) = line.message else { return };
+        if kind == Some("user") {
+            if line.is_meta != Some(true)
+                && let Some(prompt) = message.content.as_ref().and_then(typed_prompt)
+            {
+                session.offer_title(&prompt, RANK_PROMPT);
+            }
+            return;
         }
         if at < day_start {
             return;
         }
-        let Some(message) = line.message else { return };
         let Some(usage) = message.usage else { return };
         // Une réponse longue est écrite en plusieurs lignes qui répètent le même usage.
         let key = format!(
@@ -178,19 +255,44 @@ impl TodayCounter {
         if key != ":" && !self.seen.insert(key) {
             return;
         }
-        let total = &mut self.usage;
-        total.input = total.input.saturating_add(usage.input_tokens.unwrap_or(0));
-        total.output = total
-            .output
-            .saturating_add(usage.output_tokens.unwrap_or(0));
-        total.cache_write = total
-            .cache_write
-            .saturating_add(usage.cache_creation_input_tokens.unwrap_or(0));
-        total.cache_read = total
-            .cache_read
-            .saturating_add(usage.cache_read_input_tokens.unwrap_or(0));
-        total.replies = total.replies.saturating_add(1);
+        let reply = Usage {
+            input: usage.input_tokens.unwrap_or(0),
+            output: usage.output_tokens.unwrap_or(0),
+            cache_write: usage.cache_creation_input_tokens.unwrap_or(0),
+            cache_read: usage.cache_read_input_tokens.unwrap_or(0),
+            replies: 1,
+        };
+        session.today.add(reply);
+        self.usage.add(reply);
     }
+}
+
+/// Texte tapé par l'utilisateur, ou `None` pour un résultat d'outil ou une commande interne.
+fn typed_prompt(content: &serde_json::Value) -> Option<String> {
+    let text = match content {
+        serde_json::Value::String(text) => text.clone(),
+        serde_json::Value::Array(parts) => {
+            if parts
+                .iter()
+                .any(|part| part.get("type").and_then(|t| t.as_str()) == Some("tool_result"))
+            {
+                return None;
+            }
+            parts
+                .iter()
+                .find(|part| part.get("type").and_then(|t| t.as_str()) == Some("text"))
+                .and_then(|part| part.get("text"))
+                .and_then(|text| text.as_str())?
+                .to_owned()
+        }
+        _ => return None,
+    };
+    let text = text.trim();
+    // `<command-name>`, `<local-command-stdout>`, rappels système… : pas une demande.
+    if text.is_empty() || text.starts_with('<') || text.starts_with("Caveat:") {
+        return None;
+    }
+    Some(text.to_owned())
 }
 
 fn start_of_day(now: DateTime<Local>) -> DateTime<Local> {
@@ -291,7 +393,10 @@ mod tests {
             utc("2026-12-17T00:00:00Z"),
         );
         assert_eq!(counter.usage(), Usage::default());
-        assert_eq!(counter.sessions()["s1"].project, "claude_usage");
+        assert_eq!(
+            counter.sessions()["s1"].project.as_deref(),
+            Some("claude_usage")
+        );
     }
 
     #[test]
@@ -305,7 +410,7 @@ mod tests {
     }
 
     #[test]
-    fn active_session_is_the_latest_one() {
+    fn recent_sessions_are_sorted_and_filtered() {
         let mut counter = TodayCounter::default();
         let day = utc("2026-12-17T00:00:00Z");
         counter.ingest(&reply("a", "1", "2026-12-17T09:00:00Z", 1), day);
@@ -313,13 +418,66 @@ mod tests {
             .replace("\"s1\"", "\"s2\"")
             .replace("claude_usage", "Github_widget");
         counter.ingest(&other, day);
-        let active = counter.active_session(utc("2026-12-17T09:20:00Z")).unwrap();
-        assert_eq!(active.project, "Github_widget");
-        assert!(
-            counter
-                .active_session(utc("2026-12-17T10:00:00Z"))
-                .is_none()
+        let recent = counter.recent_sessions(utc("2026-12-17T08:00:00Z"));
+        let projects: Vec<_> = recent
+            .iter()
+            .map(|(_, s)| s.project.as_deref().unwrap())
+            .collect();
+        assert_eq!(projects, ["Github_widget", "claude_usage"]);
+        assert_eq!(
+            counter.recent_sessions(utc("2026-12-17T09:20:00Z")).len(),
+            1
         );
+        assert_eq!(recent[0].1.today.replies, 1);
+    }
+
+    #[test]
+    fn first_typed_prompt_titles_the_session() {
+        let mut counter = TodayCounter::default();
+        let day = utc("2026-12-17T00:00:00Z");
+        let user = |content: &str| {
+            format!(
+                r#"{{"type":"user","timestamp":"2026-12-17T09:00:00Z","sessionId":"s1","cwd":"C:\\p\\claude_usage","message":{{"role":"user","content":{content}}}}}"#
+            )
+        };
+        counter.ingest(&user(r#""<command-name>/clear</command-name>""#), day);
+        counter.ingest(&user(r#"[{"type":"tool_result","content":"ok"}]"#), day);
+        counter.ingest(&user(r#""Lance le widget\nclaude_usage""#), day);
+        counter.ingest(&user(r#"[{"type":"text","text":"Deuxième demande"}]"#), day);
+        assert_eq!(
+            counter.sessions()["s1"].title.as_deref(),
+            Some("Lance le widget claude_usage")
+        );
+    }
+
+    #[test]
+    fn explicit_titles_beat_the_prompt_and_follow_renames() {
+        let mut counter = TodayCounter::default();
+        let day = utc("2026-12-17T00:00:00Z");
+        counter.ingest(r#"{"type":"user","timestamp":"2026-12-17T09:00:00Z","sessionId":"s1","message":{"content":"salut"}}"#, day);
+        counter.ingest_from(
+            r#"{"type":"summary","summary":"Widget de conso","leafUuid":"x"}"#,
+            day,
+            Some("s1"),
+        );
+        assert_eq!(
+            counter.sessions()["s1"].title.as_deref(),
+            Some("Widget de conso")
+        );
+        counter.ingest(
+            r#"{"type":"custom-title","customTitle":"Mon widget","sessionId":"s1"}"#,
+            day,
+        );
+        counter.ingest(
+            r#"{"type":"custom-title","customTitle":"Widget v2","sessionId":"s1"}"#,
+            day,
+        );
+        counter.ingest_from(
+            r#"{"type":"summary","summary":"Autre résumé"}"#,
+            day,
+            Some("s1"),
+        );
+        assert_eq!(counter.sessions()["s1"].title.as_deref(), Some("Widget v2"));
     }
 
     #[test]

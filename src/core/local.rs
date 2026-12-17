@@ -4,27 +4,33 @@ use chrono::{DateTime, Duration, Local, Utc};
 
 use crate::paths::ClaudePaths;
 use crate::schedule::{self, ScheduledTask};
-use crate::tasks::{self, TaskList};
+use crate::tasks;
 use crate::transcripts::{TodayCounter, Usage};
 
-/// Une session sans réponse depuis plus longtemps n'est plus « active ».
-const ACTIVE_FOR: Duration = Duration::minutes(10);
-/// Une liste de tâches pas touchée depuis plus longtemps est considérée abandonnée.
-const TASKS_FOR: Duration = Duration::hours(12);
+/// Une session qui a bougé dans cette fenêtre est « en cours ».
+const RECENT_FOR: Duration = Duration::hours(2);
+/// Une session qui a bougé dans cette fenêtre est en train de travailler.
+const LIVE_FOR: Duration = Duration::minutes(5);
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct ProjectTasks {
-    /// Dossier de la session, ou `None` si on ne retrouve pas la session.
+pub struct SessionView {
+    pub id: String,
+    /// Dossier de travail (`claude_usage`), si les journaux le donnent.
     pub project: Option<String>,
-    pub list: TaskList,
+    pub title: Option<String>,
+    /// Tâche « en cours » de la liste de tâches de la session, s'il y en a une.
+    pub current_task: Option<String>,
+    pub last_activity: DateTime<Utc>,
+    pub today: Usage,
+    /// A répondu ou reçu une demande dans les 5 dernières minutes.
+    pub live: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct LocalSnapshot {
     pub today: Usage,
-    /// Dossier de la session Claude Code qui a répondu dans les 10 dernières minutes.
-    pub active_project: Option<String>,
-    pub tasks: Vec<ProjectTasks>,
+    /// Sessions actives dans les 2 dernières heures, la plus récente d'abord.
+    pub sessions: Vec<SessionView>,
     pub scheduled: Vec<ScheduledTask>,
     /// Faux si le dossier `.claude` est introuvable : Claude Code n'est pas installé.
     pub claude_found: bool,
@@ -46,18 +52,29 @@ impl LocalReader {
     pub fn read(&mut self, now: DateTime<Local>) -> LocalSnapshot {
         let now_utc = now.with_timezone(&Utc);
         let claude_found = self.counter.scan(&self.paths.projects(), now).is_ok();
-        let sessions = self.counter.sessions();
-        let tasks = tasks::load(
+        let task_lists = tasks::load(
             &self.paths.tasks(),
             &self.paths.todos(),
-            now_utc - TASKS_FOR,
-        )
-        .into_iter()
-        .map(|list| ProjectTasks {
-            project: sessions.get(&list.id).map(|s| s.project.clone()),
-            list,
-        })
-        .collect();
+            now_utc - RECENT_FOR,
+        );
+        let sessions = self
+            .counter
+            .recent_sessions(now_utc - RECENT_FOR)
+            .into_iter()
+            .filter_map(|(id, session)| {
+                let last_activity = session.last_activity?;
+                let list = task_lists.iter().find(|list| list.id == id);
+                Some(SessionView {
+                    id: id.to_owned(),
+                    project: session.project.clone(),
+                    title: session.title.clone(),
+                    current_task: list.and_then(|list| list.current.clone()),
+                    last_activity,
+                    today: session.today,
+                    live: now_utc - last_activity <= LIVE_FOR,
+                })
+            })
+            .collect();
         let scheduled = self
             .paths
             .desktop_sessions
@@ -66,11 +83,7 @@ impl LocalReader {
             .unwrap_or_default();
         LocalSnapshot {
             today: self.counter.usage(),
-            active_project: self
-                .counter
-                .active_session(now_utc - ACTIVE_FOR)
-                .map(|s| s.project.clone()),
-            tasks,
+            sessions,
             scheduled,
             claude_found,
         }

@@ -41,8 +41,8 @@ pub const SMALL_SIZE: f32 = 11.0;
 pub const PERCENT_SIZE: f32 = 13.5;
 pub const FIGURE_SIZE: f32 = 17.0;
 
-/// Combien de lignes de tâches et de planifications au plus.
-pub const MAX_TASK_LISTS: usize = 3;
+/// Combien de sessions et de planifications au plus.
+pub const MAX_SESSIONS: usize = 4;
 pub const MAX_SCHEDULED: usize = 3;
 
 /// Couleur d'une case de barre selon la part de ses 10 % déjà consommée (0 à 1).

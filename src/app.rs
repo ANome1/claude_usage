@@ -228,7 +228,7 @@ impl eframe::App for WidgetApp {
         pen.rule();
         draw_today(ui, &mut pen, self.local.as_ref());
         pen.rule();
-        draw_tasks(&mut pen, self.local.as_ref());
+        draw_sessions(&mut pen, self.local.as_ref(), now);
         pen.rule();
         draw_scheduled(&mut pen, self.local.as_ref(), now);
 
@@ -553,47 +553,19 @@ fn draw_today(ui: &mut egui::Ui, pen: &mut Pen, local: Option<&LocalSnapshot>) {
             format::tokens(usage.cache_read),
         ));
 
-    match &local.active_project {
-        Some(project) => {
-            let dot = 3.0 * pen.scale;
-            let middle = pen.y + style::SMALL_SIZE * pen.scale * 0.65;
-            pen.painter
-                .circle_filled(Pos2::new(pen.left + dot, middle), dot, style::CORAL);
-            let y = pen.y;
-            pen.text(
-                Pos2::new(pen.left + dot * 2.0 + 6.0 * pen.scale, y),
-                Align2::LEFT_TOP,
-                &format!("session active · {project}"),
-                style::SMALL_SIZE,
-                style::TEXT_DIM,
-                pen.width() - 14.0 * pen.scale,
-            );
-            pen.y += style::SMALL_SIZE * pen.scale * 1.3;
-        }
-        None => {
-            pen.row(
-                (
-                    "aucune session active",
-                    style::SMALL_SIZE,
-                    style::TEXT_FAINT,
-                ),
-                None,
-            );
-        }
-    }
     pen.end_section();
 }
 
-fn draw_tasks(pen: &mut Pen, local: Option<&LocalSnapshot>) {
-    pen.label("Tâches");
+fn draw_sessions(pen: &mut Pen, local: Option<&LocalSnapshot>, now: DateTime<Local>) {
+    pen.label("Sessions");
     let Some(local) = local else {
         pen.row(("…", style::BODY_SIZE, style::TEXT_FAINT), None);
         return pen.end_section();
     };
-    if local.tasks.is_empty() {
+    if local.sessions.is_empty() {
         pen.row(
             (
-                "Aucune tâche en cours",
+                "Aucune session depuis 2 h",
                 style::SMALL_SIZE,
                 style::TEXT_FAINT,
             ),
@@ -601,50 +573,43 @@ fn draw_tasks(pen: &mut Pen, local: Option<&LocalSnapshot>) {
         );
         return pen.end_section();
     }
-    for entry in local.tasks.iter().take(style::MAX_TASK_LISTS) {
-        let project = entry.project.as_deref().unwrap_or("session");
-        let progress = format!("{}/{}", entry.list.done, entry.list.total);
+    for session in local.sessions.iter().take(style::MAX_SESSIONS) {
+        // Point corail : la session travaille en ce moment (activité < 5 min).
+        let dot = 3.0 * pen.scale;
+        let middle = pen.y + style::SMALL_SIZE * pen.scale * 0.65;
+        let dot_color = if session.live {
+            style::CORAL
+        } else {
+            style::CELL_EMPTY
+        };
+        pen.painter
+            .circle_filled(Pos2::new(pen.left + dot, middle), dot, dot_color);
+        let indent = dot * 2.0 + 7.0 * pen.scale;
+        let project = session.project.as_deref().unwrap_or("session");
+        let activity = session.last_activity.with_timezone(&Local);
+        let detail = format!(
+            "{} · {}",
+            format::tokens(session.today.total()),
+            format::age(activity, now)
+        );
+        pen.left += indent;
         pen.row(
             (project, style::SMALL_SIZE, style::TEXT_DIM),
-            Some((&progress, style::SMALL_SIZE, style::TEXT_FAINT)),
+            Some((&detail, style::SMALL_SIZE, style::TEXT_FAINT)),
         );
-        match (&entry.list.current, &entry.list.next) {
-            (Some(current), _) => {
-                // Petite case pleine, comme dans les barres : « en cours ». Pas de glyphe,
-                // toutes les polices n'en ont pas.
-                let size = 6.0 * pen.scale;
-                let middle = pen.y + style::BODY_SIZE * pen.scale * 0.65;
-                let marker = Rect::from_min_size(
-                    Pos2::new(pen.left, middle - size / 2.0),
-                    Vec2::splat(size),
-                );
-                pen.painter
-                    .rect_filled(marker, 1.5 * pen.scale, style::CELL_FULL);
-                let indent = size + 7.0 * pen.scale;
-                pen.left += indent;
-                pen.row((current, style::BODY_SIZE, style::TEXT), None);
-                pen.left -= indent;
-            }
-            (None, Some(next)) => {
-                pen.row(
-                    (
-                        &format!("ensuite : {next}"),
-                        style::BODY_SIZE,
-                        style::TEXT_DIM,
-                    ),
-                    None,
-                );
-            }
-            (None, None) => {}
+        let headline = session.current_task.as_deref().or(session.title.as_deref());
+        if let Some(headline) = headline {
+            pen.row((headline, style::BODY_SIZE, style::TEXT), None);
         }
+        pen.left -= indent;
         pen.y += 4.0 * pen.scale;
     }
-    let hidden = local.tasks.len().saturating_sub(style::MAX_TASK_LISTS);
+    let hidden = local.sessions.len().saturating_sub(style::MAX_SESSIONS);
     if hidden > 0 {
         let text = if hidden == 1 {
-            "+1 autre liste".to_owned()
+            "+1 autre session".to_owned()
         } else {
-            format!("+{hidden} autres listes")
+            format!("+{hidden} autres sessions")
         };
         pen.row((&text, style::SMALL_SIZE, style::TEXT_FAINT), None);
     }
