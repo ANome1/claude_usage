@@ -295,7 +295,7 @@ impl Canvas {
             (clip.right() * PPP).min(self.width as f32),
             (clip.bottom() * PPP).min(self.height as f32),
         ];
-        for tri in mesh.indices.chunks_exact(3) {
+        for tri in mesh.indices.as_chunks::<3>().0 {
             let v = [
                 &mesh.vertices[tri[0] as usize],
                 &mesh.vertices[tri[1] as usize],
