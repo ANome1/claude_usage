@@ -26,7 +26,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 use crate::journal;
 
-pub const REFRESH: Duration = Duration::from_millis(100);
+/// Une capture du fond toutes les 250 ms : le flou rend un rythme plus rapide invisible,
+/// et chaque image envoyée coûte un nouveau rendu du panneau.
+pub const REFRESH: Duration = Duration::from_millis(250);
+/// Écart moyen, sur 255, en dessous duquel une capture passe pour identique à la
+/// précédente et n'est pas envoyée : le widget ne se redessine pas pour rien.
+const UNCHANGED: u64 = 2;
 const IDLE: Duration = Duration::from_millis(500);
 const DOWNSCALE: usize = 4;
 const BLUR_RADIUS: usize = 3;
@@ -94,12 +99,17 @@ pub fn helper_target() -> Option<isize> {
 pub fn run_helper(target: isize) {
     let hwnd = target as HWND;
     let mut out = std::io::stdout().lock();
+    let mut previous: Option<(usize, usize, Vec<u8>)> = None;
     while unsafe { IsWindow(hwnd) } != 0 {
         if !on_screen(hwnd) {
             std::thread::sleep(IDLE);
             continue;
         }
-        if let Some((width, height, pixels)) = capture(hwnd) {
+        if let Some((width, height, pixels)) = capture(hwnd)
+            && !previous
+                .as_ref()
+                .is_some_and(|(w, h, before)| (*w, *h) == (width, height) && same(before, &pixels))
+        {
             let header = [(width as u32).to_le_bytes(), (height as u32).to_le_bytes()].concat();
             if out
                 .write_all(&header)
@@ -109,6 +119,7 @@ pub fn run_helper(target: isize) {
             {
                 return;
             }
+            previous = Some((width, height, pixels));
         }
         std::thread::sleep(REFRESH);
     }
@@ -211,6 +222,21 @@ fn hwnd(window: &impl HasWindowHandle) -> Option<HWND> {
         RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as HWND),
         _ => None,
     }
+}
+
+/// Deux captures de même taille sont-elles pareilles à l'œil, une fois floutées ? On
+/// compare un pixel sur 16, c'est assez pour un fond flouté et quasi gratuit.
+fn same(before: &[u8], after: &[u8]) -> bool {
+    let step = 16 * 4;
+    let mut total = 0u64;
+    let mut count = 0u64;
+    for i in (0..after.len().min(before.len())).step_by(step) {
+        for c in 0..3 {
+            total += u64::from(before[i + c].abs_diff(after[i + c]));
+        }
+        count += 3;
+    }
+    count == 0 || total / count < UNCHANGED
 }
 
 fn capture(hwnd: HWND) -> Option<(usize, usize, Vec<u8>)> {
