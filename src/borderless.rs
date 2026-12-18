@@ -9,7 +9,7 @@ use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
     SetWindowDisplayAffinity, SetWindowPos, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_MOVING,
-    WM_NCCALCSIZE,
+    WM_NCCALCSIZE, WM_WINDOWPOSCHANGING,
 };
 
 const SUBCLASS_ID: usize = 1;
@@ -85,6 +85,9 @@ unsafe extern "system" fn window_proc(
     if message == WM_MOVING && magnet != 0 {
         unsafe { magnet::moving(hwnd, lparam) };
         return 1;
+    }
+    if message == WM_WINDOWPOSCHANGING && magnet != 0 {
+        unsafe { magnet::resizing(hwnd, lparam) };
     }
     unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
 }
