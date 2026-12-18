@@ -17,6 +17,8 @@ pub struct Config {
     pub width: f32,
     pub height: f32,
     pub locked: bool,
+    /// Disposition magnétique : se colle aux bords de l'écran et aux autres widgets.
+    pub magnet: bool,
     /// Taille du contenu : 1 = taille de référence. La fenêtre prend la taille du contenu.
     pub scale: f32,
     pub sections: Sections,
@@ -75,6 +77,7 @@ impl Default for Config {
             width: size.x,
             height: size.y,
             locked: false,
+            magnet: true,
             scale: 1.0,
             sections: Sections::default(),
             look: Look::default(),

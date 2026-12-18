@@ -12,6 +12,7 @@ mod borderless;
 mod config;
 mod fonts;
 mod journal;
+mod magnet;
 mod monitors;
 mod render;
 mod single_instance;

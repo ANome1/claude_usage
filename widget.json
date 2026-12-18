@@ -16,6 +16,11 @@
       "default": false
     },
     {
+      "key": "magnet",
+      "label": "Disposition magnétique",
+      "default": true
+    },
+    {
       "key": "sections.limits",
       "label": "Limites 5 h et semaine",
       "default": true

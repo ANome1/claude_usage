@@ -17,6 +17,8 @@ Widget de bureau Windows qui montre où en est ta consommation Claude : limites 
 
 Panneau translucide posé sous les fenêtres, sans bordure ni entrée dans la barre des tâches. Le panneau prend exactement la taille de son contenu. La poignée en bas à droite agrandit ou réduit tout le contenu (×0,6 à ×2,5). **Clic droit → Éléments affichés** pour choisir les blocs à montrer ; le panneau se resserre sur ceux qui restent. **Style** : verre liquide (fond flouté de ce qu'il y a derrière, par défaut) ou classique ; **Couleur** : six thèmes. Les deux reprennent ceux de contrib-widget pour que les widgets restent assortis. Clic droit ou icône de notification : afficher/masquer, rafraîchir maintenant, verrouiller la position, démarrer avec Windows, quitter.
 
+**Disposition magnétique** (activée par défaut, réglable depuis le hub) : quand on déplace le widget, il se colle aux bords de l'écran et aux autres widgets, avec un écart de 12 px, et s'aligne sur leurs bords. Il suffit de continuer à tirer pour le décoller.
+
 ![Les six couleurs : violet, bleu nuit, vert, rose, ambre, graphite](docs/themes.png)
 
 *Les six couleurs (menu **Couleur**), ici avec les blocs Limites et Aujourd'hui seulement.*

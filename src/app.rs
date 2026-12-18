@@ -331,7 +331,7 @@ impl eframe::App for WidgetApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         if std::mem::take(&mut self.restyle) {
-            borderless::apply(frame, self.config.look == Look::Glass);
+            borderless::apply(frame, self.config.look == Look::Glass, self.config.magnet);
         }
         self.remember_window(ui.ctx());
 

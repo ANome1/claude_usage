@@ -8,16 +8,19 @@ use windows_sys::Win32::UI::Controls::MARGINS;
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    SetWindowDisplayAffinity, SetWindowPos, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_NCCALCSIZE,
+    SetWindowDisplayAffinity, SetWindowPos, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_MOVING,
+    WM_NCCALCSIZE,
 };
 
 const SUBCLASS_ID: usize = 1;
 
 use crate::journal;
+use crate::magnet;
 
 /// `hide_from_capture` : en verre liquide, le widget ne doit pas apparaître dans sa
 /// propre capture du fond (ni dans les captures d'écran).
-pub fn apply(window: &impl HasWindowHandle, hide_from_capture: bool) {
+/// `magnet` : disposition magnétique pendant les déplacements (voir `magnet`).
+pub fn apply(window: &impl HasWindowHandle, hide_from_capture: bool, magnet: bool) {
     let hwnd = match window.window_handle().map(|handle| handle.as_raw()) {
         Ok(RawWindowHandle::Win32(handle)) => handle.hwnd.get() as HWND,
         Ok(_) => return,
@@ -42,7 +45,8 @@ pub fn apply(window: &impl HasWindowHandle, hide_from_capture: bool) {
     if result < 0 {
         journal::error("ombre de fenêtre non retirée", format!("{result:#x}"));
     }
-    remove_top_line(hwnd);
+    magnet::mark(hwnd);
+    subclass(hwnd, magnet);
     let affinity = if hide_from_capture {
         WDA_EXCLUDEFROMCAPTURE
     } else {
@@ -56,8 +60,10 @@ pub fn apply(window: &impl HasWindowHandle, hide_from_capture: bool) {
     }
 }
 
-fn remove_top_line(hwnd: HWND) {
-    if unsafe { SetWindowSubclass(hwnd, Some(full_client_area), SUBCLASS_ID, 0) } == 0 {
+/// Sous-classe la fenêtre : pas de bord en haut, et l'aimantation si `magnet`. Rappelée
+/// avec un autre `magnet`, elle met seulement à jour la donnée transmise.
+fn subclass(hwnd: HWND, magnet: bool) {
+    if unsafe { SetWindowSubclass(hwnd, Some(window_proc), SUBCLASS_ID, magnet as usize) } == 0 {
         journal::error("bord supérieur non retiré", std::io::Error::last_os_error());
         return;
     }
@@ -65,16 +71,20 @@ fn remove_top_line(hwnd: HWND) {
     unsafe { SetWindowPos(hwnd, std::ptr::null_mut(), 0, 0, 0, 0, flags) };
 }
 
-unsafe extern "system" fn full_client_area(
+unsafe extern "system" fn window_proc(
     hwnd: HWND,
     message: u32,
     wparam: WPARAM,
     lparam: LPARAM,
     _id: usize,
-    _data: usize,
+    magnet: usize,
 ) -> LRESULT {
     if message == WM_NCCALCSIZE && wparam != 0 {
         return 0;
+    }
+    if message == WM_MOVING && magnet != 0 {
+        unsafe { magnet::moving(hwnd, lparam) };
+        return 1;
     }
     unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
 }
