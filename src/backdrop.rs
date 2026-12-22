@@ -12,27 +12,36 @@ use std::time::Duration;
 use eframe::egui::{self, Color32, ColorImage};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows_sys::Win32::Foundation::{HWND, RECT};
-use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
+use windows_sys::Win32::Graphics::Dwm::{
+    DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
+};
 use windows_sys::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CombineRgn, CreateCompatibleBitmap,
-    CreateCompatibleDC, CreateRectRgnIndirect, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC,
-    GetDIBits, NULLREGION, RGN_DIFF, ReleaseDC, SRCCOPY, SelectObject,
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleBitmap,
+    CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, GetWindowRgnBox,
+    NULLREGION, ReleaseDC, SRCCOPY, SelectObject,
 };
 use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GW_HWNDPREV, GWL_EXSTYLE, GetWindow, GetWindowLongPtrW, GetWindowRect, IsIconic, IsWindow,
-    IsWindowVisible, WS_EX_LAYERED, WS_EX_TRANSPARENT,
+    GW_HWNDPREV, GWL_EXSTYLE, GWL_STYLE, GetLayeredWindowAttributes, GetWindow,
+    GetWindowDisplayAffinity, GetWindowLongPtrW, GetWindowRect, IsIconic, IsWindow,
+    IsWindowVisible, IsZoomed, LWA_ALPHA, LWA_COLORKEY, WDA_EXCLUDEFROMCAPTURE, WS_CAPTION,
+    WS_EX_LAYERED, WS_EX_TRANSPARENT, WS_THICKFRAME,
 };
 
+use crate::background::{Area, Background, paths};
 use crate::journal;
+use crate::magnet;
 
 /// Une capture du fond toutes les 250 ms : le flou rend un rythme plus rapide invisible,
 /// et chaque image envoyée coûte un nouveau rendu du panneau.
 pub const REFRESH: Duration = Duration::from_millis(250);
-/// Écart moyen, sur 255, en dessous duquel une capture passe pour identique à la
-/// précédente et n'est pas envoyée : le widget ne se redessine pas pour rien.
-const UNCHANGED: u64 = 2;
+/// Écart, sur 255, en dessous duquel un pixel passe pour inchangé. Une image sans aucun
+/// pixel changé n'est pas envoyée : le widget ne se redessine pas pour rien.
+const UNCHANGED: u8 = 8;
 const IDLE: Duration = Duration::from_millis(500);
+/// Largeur de l'ombre que Windows dessine autour des fenêtres, à 100 % d'échelle.
+const SHADOW: i32 = 24;
 const DOWNSCALE: usize = 4;
 const BLUR_RADIUS: usize = 3;
 const EDGE_BAND: f32 = 7.0;
@@ -100,12 +109,33 @@ pub fn run_helper(target: isize) {
     let hwnd = target as HWND;
     let mut out = std::io::stdout().lock();
     let mut previous: Option<(usize, usize, Vec<u8>)> = None;
+    let mut background: Option<Background> = None;
+    let mut last_covers = Vec::new();
     while unsafe { IsWindow(hwnd) } != 0 {
-        if !on_screen(hwnd) {
+        let Some(area) = visible_area(hwnd) else {
+            std::thread::sleep(IDLE);
+            continue;
+        };
+        let background = background.get_or_insert_with(|| Background::new(area));
+        background.move_to(area);
+        let before = covers(hwnd, area);
+        if before.iter().any(|(_, cover)| cover.contains(area)) {
+            last_covers = before;
             std::thread::sleep(IDLE);
             continue;
         }
-        if let Some((width, height, pixels)) = capture(hwnd)
+        if let Some(screen) = capture(area) {
+            let after = covers(hwnd, area);
+            // L'écran montre une fenêtre avec un peu de retard, et encore un instant après
+            // sa fermeture : on ignore tout son trajet depuis la capture précédente.
+            let seen = [last_covers, before, after.clone()].concat();
+            background.learn(&screen, &paths(&seen));
+            last_covers = after;
+        } else {
+            last_covers = before;
+        }
+        let (width, height) = (area.width(), area.height());
+        if let Some(pixels) = background.image()
             && !previous
                 .as_ref()
                 .is_some_and(|(w, h, before)| (*w, *h) == (width, height) && same(before, &pixels))
@@ -125,40 +155,47 @@ pub fn run_helper(target: isize) {
     }
 }
 
-fn on_screen(hwnd: HWND) -> bool {
+/// Place du widget à l'écran ; `None` s'il est masqué ou réduit.
+fn visible_area(hwnd: HWND) -> Option<Area> {
     if unsafe { IsWindowVisible(hwnd) == 0 || IsIconic(hwnd) != 0 } {
-        return false;
+        return None;
     }
-    let Some(rect) = window_rect(hwnd) else {
-        return false;
-    };
-    let visible = unsafe { CreateRectRgnIndirect(&rect) };
+    window_rect(hwnd)
+        .map(Area::from)
+        .filter(|area| area.width() > 0 && area.height() > 0)
+}
+
+/// Fenêtres posées devant `hwnd` qui cachent une partie de `area`, avec leur place.
+fn covers(hwnd: HWND, area: Area) -> Vec<(isize, Area)> {
+    let mut found = Vec::new();
     let mut above = unsafe { GetWindow(hwnd, GW_HWNDPREV) };
-    let mut uncovered = true;
     while !above.is_null() {
         if hides(above)
-            && let Some(cover) = window_rect(above)
+            && let Some(cover) = drawn_area(above)
+            && cover.intersect(area).is_some()
         {
-            let cover = unsafe { CreateRectRgnIndirect(&cover) };
-            let left = unsafe { CombineRgn(visible, visible, cover, RGN_DIFF) };
-            unsafe { DeleteObject(cover) };
-            if left == NULLREGION {
-                uncovered = false;
-                break;
-            }
+            found.push((above as isize, cover));
         }
         above = unsafe { GetWindow(above, GW_HWNDPREV) };
     }
-    unsafe { DeleteObject(visible) };
-    uncovered
+    found
 }
 
+/// La fenêtre se voit-elle dans une copie de l'écran ? Les calques transparents (overlays
+/// de jeu…) couvrent souvent tout l'écran sans rien y dessiner : ils ne comptent pas.
 fn hides(window: HWND) -> bool {
     if unsafe { IsWindowVisible(window) == 0 || IsIconic(window) != 0 } {
         return false;
     }
     let style = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) } as u32;
-    if style & (WS_EX_LAYERED | WS_EX_TRANSPARENT) != 0 {
+    if style & WS_EX_TRANSPARENT != 0 || (style & WS_EX_LAYERED != 0 && !evenly_layered(window)) {
+        return false;
+    }
+    // Les autres widgets en verre liquide sont absents des captures, comme celui-ci.
+    let mut affinity = 0u32;
+    if unsafe { GetWindowDisplayAffinity(window, &mut affinity) } != 0
+        && affinity == WDA_EXCLUDEFROMCAPTURE
+    {
         return false;
     }
     let mut cloaked = 0u32;
@@ -173,13 +210,68 @@ fn hides(window: HWND) -> bool {
     read != 0 || cloaked == 0
 }
 
-fn window_rect(window: HWND) -> Option<RECT> {
-    let mut rect = RECT {
-        left: 0,
-        top: 0,
-        right: 0,
-        bottom: 0,
+/// Fenêtre à calque dessinée d'un bloc, à une opacité unique non nulle.
+fn evenly_layered(window: HWND) -> bool {
+    let (mut alpha, mut flags) = (0u8, 0u32);
+    let read =
+        unsafe { GetLayeredWindowAttributes(window, null_mut(), &mut alpha, &mut flags) } != 0;
+    read && flags & LWA_COLORKEY == 0 && (flags & LWA_ALPHA == 0 || alpha > 0)
+}
+
+/// Ce que la fenêtre dessine à l'écran, son ombre comprise.
+fn drawn_area(window: HWND) -> Option<Area> {
+    let outer = window_rect(window)?;
+    // Une région (Island) limite le dessin à une partie de la fenêtre.
+    let mut region = EMPTY;
+    if unsafe { GetWindowRgnBox(window, &mut region) } > NULLREGION {
+        return Some(Area {
+            left: outer.left + region.left,
+            top: outer.top + region.top,
+            right: outer.left + region.right,
+            bottom: outer.top + region.bottom,
+        });
+    }
+    let mut frame = EMPTY;
+    let read = unsafe {
+        DwmGetWindowAttribute(
+            window,
+            DWMWA_EXTENDED_FRAME_BOUNDS as u32,
+            (&mut frame as *mut RECT).cast(),
+            size_of::<RECT>() as u32,
+        )
     };
+    let area = Area::from(if read == 0 { frame } else { outer });
+    let style = unsafe { GetWindowLongPtrW(window, GWL_STYLE) } as u32;
+    let shadow = style & (WS_CAPTION | WS_THICKFRAME) != 0
+        && unsafe { IsZoomed(window) } == 0
+        && !magnet::is_widget(window);
+    if !shadow {
+        return Some(area);
+    }
+    let dpi = unsafe { GetDpiForWindow(window) }.max(96) as i32;
+    Some(area.grow(SHADOW * dpi / 96))
+}
+
+const EMPTY: RECT = RECT {
+    left: 0,
+    top: 0,
+    right: 0,
+    bottom: 0,
+};
+
+impl From<RECT> for Area {
+    fn from(r: RECT) -> Self {
+        Self {
+            left: r.left,
+            top: r.top,
+            right: r.right,
+            bottom: r.bottom,
+        }
+    }
+}
+
+fn window_rect(window: HWND) -> Option<RECT> {
+    let mut rect = EMPTY;
     (unsafe { GetWindowRect(window, &mut rect) } != 0).then_some(rect)
 }
 
@@ -224,45 +316,38 @@ fn hwnd(window: &impl HasWindowHandle) -> Option<HWND> {
     }
 }
 
-/// Deux captures de même taille sont-elles pareilles à l'œil, une fois floutées ? On
-/// compare un pixel sur 16, c'est assez pour un fond flouté et quasi gratuit.
+/// Deux images de même taille sont-elles pareilles à l'œil ? Chaque pixel compte : une
+/// moyenne laisserait en place un petit reste d'une fenêtre déjà partie.
 fn same(before: &[u8], after: &[u8]) -> bool {
-    let step = 16 * 4;
-    let mut total = 0u64;
-    let mut count = 0u64;
-    for i in (0..after.len().min(before.len())).step_by(step) {
-        for c in 0..3 {
-            total += u64::from(before[i + c].abs_diff(after[i + c]));
-        }
-        count += 3;
-    }
-    count == 0 || total / count < UNCHANGED
+    before
+        .iter()
+        .zip(after)
+        .all(|(b, a)| b.abs_diff(*a) <= UNCHANGED)
 }
 
-fn capture(hwnd: HWND) -> Option<(usize, usize, Vec<u8>)> {
-    let rect = window_rect(hwnd)?;
-    let width = rect.right - rect.left;
-    let height = rect.bottom - rect.top;
-    if width <= 0 || height <= 0 {
-        return None;
-    }
+/// Copie de l'écran sur `area`, fenêtres de devant comprises ; `None` si Windows la refuse
+/// (session verrouillée).
+fn capture(area: Area) -> Option<Vec<u8>> {
+    let width = area.width() as i32;
+    let height = area.height() as i32;
     let mut pixels = vec![0u8; (width * height * 4) as usize];
+    let copied;
     unsafe {
         let screen = GetDC(null_mut());
         let memory = CreateCompatibleDC(screen);
         let bitmap = CreateCompatibleBitmap(screen, width, height);
         let old = SelectObject(memory, bitmap);
-        BitBlt(
+        copied = BitBlt(
             memory,
             0,
             0,
             width,
             height,
             screen,
-            rect.left,
-            rect.top,
+            area.left,
+            area.top,
             SRCCOPY | CAPTUREBLT,
-        );
+        ) != 0;
         SelectObject(memory, old);
         let mut info: BITMAPINFO = std::mem::zeroed();
         info.bmiHeader = BITMAPINFOHEADER {
@@ -287,7 +372,7 @@ fn capture(hwnd: HWND) -> Option<(usize, usize, Vec<u8>)> {
         DeleteDC(memory);
         ReleaseDC(null_mut(), screen);
     }
-    Some((width as usize, height as usize, pixels))
+    copied.then_some(pixels)
 }
 
 fn glass(width: usize, height: usize, bgra: &[u8]) -> ColorImage {

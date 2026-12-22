@@ -233,6 +233,11 @@ pub fn mark(hwnd: HWND) {
     }
 }
 
+/// La fenêtre est-elle un widget marqué par `mark` ?
+pub fn is_widget(hwnd: HWND) -> bool {
+    !unsafe { GetPropW(hwnd, PROPERTY.as_ptr()) }.is_null()
+}
+
 /// `WM_MOVING` : `lparam` pointe sur le rectangle proposé, modifiable sur place.
 ///
 /// # Safety
@@ -277,7 +282,7 @@ fn widgets(me: HWND) -> Vec<(HWND, Bounds)> {
         let widget = hwnd != search.me
             && unsafe { IsWindowVisible(hwnd) } != 0
             && unsafe { IsIconic(hwnd) } == 0
-            && !unsafe { GetPropW(hwnd, PROPERTY.as_ptr()) }.is_null();
+            && is_widget(hwnd);
         let mut rect: RECT = unsafe { std::mem::zeroed() };
         if widget && unsafe { GetWindowRect(hwnd, &mut rect) } != 0 {
             search.found.push((hwnd, rect.into()));
