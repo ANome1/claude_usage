@@ -31,7 +31,9 @@ Panneau translucide posé sous les fenêtres, sans bordure ni entrée dans la ba
 
 ## Identifiants et vie privée
 
-Le widget ne demande aucun jeton. À chaque rafraîchissement des limites, il relit le jeton OAuth que Claude Code range dans `%USERPROFILE%\.claude\.credentials.json`, l'envoie uniquement à `api.anthropic.com`, et ne le garde ni sur disque, ni dans le journal, ni en mémoire entre deux appels. Il ne renouvelle jamais ce jeton lui-même : s'il a expiré, ouvre Claude Code, qui s'en charge.
+Le widget ne demande aucun jeton. À chaque rafraîchissement des limites, il relit le jeton OAuth que Claude Code range dans `%USERPROFILE%\.claude\.credentials.json`, l'envoie uniquement à `api.anthropic.com`, et ne le garde ni ailleurs sur disque, ni dans le journal, ni en mémoire entre deux appels.
+
+Ce jeton expire au bout de quelques heures. Si Claude Code n'a pas tourné depuis, le widget le renouvelle lui-même auprès de `platform.claude.com`, avec le jeton de renouvellement du même fichier, comme le ferait Claude Code, puis réécrit `.credentials.json` (seuls le jeton, le jeton de renouvellement et l'échéance changent). Plus besoin de lancer `claude` pour voir ses limites au démarrage. Si Claude Code a renouvelé au même moment, c'est sa version qui est gardée. Si le serveur refuse le renouvellement, le widget demande de refaire `/login` dans Claude Code.
 
 Tous les autres fichiers sont lus en lecture seule ; le widget n'écrit que ses propres réglages et son journal.
 

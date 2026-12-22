@@ -31,3 +31,8 @@ pub fn error(context: &str, error: impl Display) {
         let _ = file.write_all(line.as_bytes());
     }
 }
+
+/// Événement normal mais utile pour comprendre après coup (jamais de secret).
+pub fn info(message: &str) {
+    error("info", message);
+}

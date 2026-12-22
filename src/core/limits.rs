@@ -53,7 +53,10 @@ impl fmt::Display for LimitsError {
                 "Limites indisponibles : lance `claude` dans un terminal et fais /login"
             ),
             LimitsError::Expired => {
-                write!(f, "Session expirée : ouvre Claude Code pour la renouveler")
+                write!(
+                    f,
+                    "Connexion Claude refusée : lance `claude` dans un terminal et fais /login"
+                )
             }
             LimitsError::RateLimited(_) => write!(f, "Trop de requêtes, nouvel essai plus tard"),
             LimitsError::Network(_) => write!(f, "Anthropic injoignable, nouvel essai automatique"),
